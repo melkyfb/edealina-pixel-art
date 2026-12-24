@@ -23,7 +23,7 @@ blood build
 blood run
 ```
 
-O programa em Blood monta o HTML autônomo a partir de `modelo.html`, `mapa.json` e Three.js r160. A cena é gerada em JavaScript com instâncias de geometria compartilhada. Os quatro GLBs são cópias independentes dos modelos para edição externa. Alterações nos GLBs não atualizam o HTML automaticamente.
+O programa em Blood monta o HTML autônomo a partir de `modelo.html`, `mapa.json` e Three.js r160. A cena é gerada em JavaScript com instâncias de geometria compartilhada. Os sete GLBs são cópias independentes dos modelos para edição externa. Alterações nos GLBs não atualizam o HTML automaticamente.
 
 ## Cartografia e créditos
 
@@ -32,3 +32,10 @@ Dados viários © [colaboradores do OpenStreetMap](https://www.openstreetmap.org
 Cada segmento em roads contém x inicial, z inicial, x final, z final, nome e classe. A origem aproximada é -17.42315, -49.66484. X aponta para leste e Z para sul. Cada unidade representa cerca de 4 m. Os lotes em homes são procedurais. O modelo cobre parte da área urbana. Edificações, vegetação, relevo, cores e monumentos são interpretações artísticas. A praça foi conferida visualmente com Esri World Imagery. O projeto não distribui imagens de satélite.
 
 Three.js sob licença MIT, incluída em THREE-LICENSE.txt.
+
+## Pontos de referência
+
+- A [Diocese de Itumbiara](https://diocesedeitumbiara.com.br/nossa-senhora-da-conceicao-aparecida-edealina/) situa a matriz na Avenida 21, quadra 46. A praça fica entre a fachada representada e a via.
+- O [Pit Dog do Zezé](https://www.solutudo.com.br/empresas/go/edealina/lanches-lanchonetes/pit-dog-do-zeze-22513015) foi posicionado aproximadamente junto à Rua 21. O letreiro é desenhado pelo navegador.
+- O [coreto da praça central](https://goias-br.blogspot.com/2020/03/edealina-goias-1642-5570.html) foi representado na praça circular das ruas 12 e 13. A posição e o desenho são estimativas.
+

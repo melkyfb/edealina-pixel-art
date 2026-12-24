@@ -37,5 +37,4 @@ Three.js sob licença MIT, incluída em THREE-LICENSE.txt.
 
 - A [Diocese de Itumbiara](https://diocesedeitumbiara.com.br/nossa-senhora-da-conceicao-aparecida-edealina/) situa a matriz na Avenida 21, quadra 46. A praça fica entre a fachada representada e a via.
 - O [Pit Dog do Zezé](https://www.solutudo.com.br/empresas/go/edealina/lanches-lanchonetes/pit-dog-do-zeze-22513015) foi posicionado aproximadamente junto à Rua 21. O letreiro é desenhado pelo navegador.
-- O [coreto da praça central](https://goias-br.blogspot.com/2020/03/edealina-goias-1642-5570.html) foi representado na praça circular das ruas 12 e 13. A posição e o desenho são estimativas.
-
+- O coreto fica na praça da igreja. A praça circular das ruas 12 e 13 tem duas construções ligadas por um arco. A localização relativa segue a descrição local. As formas, cores e dimensões são aproximadas.

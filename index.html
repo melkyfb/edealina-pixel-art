@@ -6,7 +6,7 @@
 #dest{position:fixed;top:85px;left:24px;background:#122534ed;color:white;border:1px solid #ffffff45;border-radius:10px;padding:10px;font-weight:bold;max-width:180px}#credit{position:fixed;bottom:2px;left:15px;color:white;font:11px Arial;text-shadow:0 1px 3px black;background:#13233199}#street{position:fixed;bottom:87px;left:50%;transform:translateX(-50%);background:#122534da;border-radius:14px;padding:7px 12px;font-size:12px;white-space:nowrap}@media(max-width:990px),(pointer:coarse){#dest{top:57px;left:10px;padding:6px;max-width:147px}#street{bottom:99px;font-size:10px}footer{bottom:17px}}@media(max-height:520px){#dest{left:118px;top:64px}#street{bottom:24px}}</style>
 <canvas id=view></canvas>
 <header><svg viewBox="0 0 16 16"><path fill="#183347" d="M0 7h2V5h2V3h2V1h4v2h2v2h2v2h2v2h-2v6H2V9H0Z"/><path fill="#ff805d" d="M2 7h2V5h2V3h4v2h2v2h2v1H2Z"/><path fill="#ffedbc" d="M4 8h8v5H4Z"/><path fill="#225064" d="M7 10h2v4H7Z"/></svg><div>Edealina<small>GOIÁS · BRASIL</small></div></header>
-<select id=dest aria-label="Ir para"><option>Praça central</option><option>Estádio Orlando de Barros</option><option>Ginásio</option><option>Colégio E.O.S.</option><option>Vista aérea</option><option>Praça da Igreja</option><option>Pit Dog do Zezé</option><option>Coreto</option></select><div id=street></div><a id=credit href="https://www.openstreetmap.org/copyright" target="_blank">© OpenStreetMap contributors · ODbL</a><nav><button aria-label="Dia">☀ <span>Dia</span></button><button class=on aria-label="Pôr do sol">◒ <span>Pôr do sol</span></button><button aria-label="Noite">☾ <span>Noite</span></button></nav>
+<select id=dest aria-label="Ir para"><option>Praça central · Arco</option><option>Estádio Orlando de Barros</option><option>Ginásio</option><option>Colégio E.O.S.</option><option>Vista aérea</option><option>Praça da Igreja</option><option>Pit Dog do Zezé</option><option>Coreto · Praça da Igreja</option></select><div id=street></div><a id=credit href="https://www.openstreetmap.org/copyright" target="_blank">© OpenStreetMap contributors · ODbL</a><nav><button aria-label="Dia">☀ <span>Dia</span></button><button class=on aria-label="Pôr do sol">◒ <span>Pôr do sol</span></button><button aria-label="Noite">☾ <span>Noite</span></button></nav>
 <aside><canvas id=map width=308 height=308></canvas><div>ALT <b id=alt></b></div></aside>
 <section>Pixel art <b id=val></b><input aria-label="Pixel art" id=pix type=range value=12></section>
 <article><kbd>W A S D</kbd> Mover <kbd>Q E</kbd> Girar <kbd>↑ ↓</kbd> Altura <button onclick="help.showModal()">? Ajuda</button></article>
@@ -71,10 +71,10 @@ for(let a of [-.16,1.41])box(2.5,.27,.2,1.45,.1,15,0xffdaaa,cube,0,a)
 for(let i=0;i<8;i++){let a=i*.785+.32,x=2.5+Math.sin(a)*6,z=.2+Math.cos(a)*6
  if(i%2==0)tree(x,z,i==0?2.1:4.7)
  else {box(x,2,z,.14,4,.14,dark);box(x,4,z,.53,.67,.53,0xffdd80,cube,0,0,glow)}
- box(2.5+Math.sin(a)*4,.62,.2+Math.cos(a)*4,1.9,.45,.52,wood,cube,0,a)
+ if(i!=1&&i!=5)box(2.5+Math.sin(a)*4,.62,.2+Math.cos(a)*4,1.9,.45,.52,wood,cube,0,a)
 }
 for(let i=0;i<8;i++){
- let a=i*Math.PI/4+.32,ax=Math.sin(a),az=Math.cos(a)
+ if(i==1||i==5)continue;let a=i*Math.PI/4+.32,ax=Math.sin(a),az=Math.cos(a)
  for(let j of [-1,1]){
  box(2.5+ax*4+j*.66*az,.41,.2+az*4-j*.66*ax,.15,.36,.38,dark,cube,0,a)
  box(2.5+ax*4.27+j*.66*az,.87,.2+az*4.27-j*.66*ax,.1,.69,.1,dark,cube,0,a)}
@@ -82,16 +82,36 @@ for(let i=0;i<8;i++){
  for(let k=0;k<6;k++)box(2.5+ax*5.3+az*(k-3)*.23,.53,.2+az*5.3-ax*(k-3)*.23,.38,.48,.38,k%2?0xE76F51:0xE9C46A,leaf)
 }
 
+
+// Duas construções com passagem em arco
+for(let side of [-1,1]){
+ let X=2.5+side*3.15
+ box(X,1.87,.2,2.75,3.15,2.85,white)
+ box(X,.53,.2,2.93,.45,2.98,0x228779)
+ for(let face of [-1,1]){
+  box(X,1.79,.2+face*1.45,1.12,2.2,.13,0x215463)
+  box(X,2.98,.2+face*1.46,1.72,.16,.18,0xf4ac45)
+  box(X+face*1.22,1.9,.2,.24,3.12,3,0xf4ac45)
+ }
+ box(X,3.5,.2,3.11,.25,3.2,0x228779)
+ box(X,4.14,.2,3.32,1.13,3.35,red,cone,0,Math.PI/4)
+}
+for(let i=0;i<20;i++){
+ let t=(i+.5)*Math.PI/20
+ for(let [radius,width,color] of [[1.77,.37,white],[1.99,.13,0xf4ac45]])
+ box(2.5+radius*Math.cos(t),2.39+radius*Math.sin(t),.2,width,.34,1.14,color,cube,t)
+}
+box(2.5,4.27,.2,.54,.67,1.28,0x228779)
 active='Coreto'
 const teal=0x228779,gold=0xf4ac45,oct=new T.CylinderGeometry(.5,.5,1,8),cap=new T.ConeGeometry(.5,1,8)
-function pavilion(y,w,h,c,g=oct){box(2.5,y,.2,w,h,w,c,g,0,.3927)}
-pavilion(.42,5.7,.31,white);pavilion(.69,5.25,.3,teal);pavilion(.9,5.1,.18,white)
+function pavilion(y,w,h,c,g=oct){box(6.53,y,61.13,w,h,w,c,g,0,.3927)}
+pavilion(.36,5.7,.46,white);pavilion(.69,5.25,.3,teal);pavilion(.9,5.1,.18,white)
 for(let i=0;i<8;i++){
  let a=i*Math.PI/4+.3927
- box(2.5+2.25*Math.sin(a),2.34,.2+2.25*Math.cos(a),.2,2.8,.2,white,oct)
+ box(6.53+2.25*Math.sin(a),2.34,61.13+2.25*Math.cos(a),.2,2.8,.2,white,oct)
  a-=.3927
- if(i%2)for(let h of [1.14,1.75])box(2.5+2.08*Math.sin(a),h,.2+2.08*Math.cos(a),1.76,.13,.15,teal,cube,0,a)
- else for(let k=0;k<3;k++)box(2.5+(2.83-.26*k)*Math.sin(a),.41+.18*k,.2+(2.83-.26*k)*Math.cos(a),1.56,.2,.36,white,cube,0,a)
+ if(i%2)for(let h of [1.14,1.75])box(6.53+2.08*Math.sin(a),h,61.13+2.08*Math.cos(a),1.76,.13,.15,teal,cube,0,a)
+ else for(let k=0;k<3;k++)box(6.53+(2.83-.26*k)*Math.sin(a),.41+.18*k,61.13+(2.83-.26*k)*Math.cos(a),1.56,.2,.36,white,cube,0,a)
 }
 pavilion(3.68,6,.28,gold);pavilion(4.56,6.28,1.65,red,cap);pavilion(5.47,.44,.52,gold,leaf);pavilion(3.25,.64,.65,0xffdf85,leaf)
 active='Igreja'
@@ -102,10 +122,10 @@ site(0,0,.04,21,.19,32,0xe7cda7)
 for(let a of [-1,1]){
  for(let b of [-12,-7])site(5*a,b,.2,7.4,.19,3.9,0x79aa58)
  for(let b of [-12,-6,-1,6])tree(5+.986*8*a-.17*b,70+.17*8*a+.986*b,3.6)
- for(let b of [-12,-7])site(2.25*a,b,.56,.66,.6,2.65,wood)
+ for(let b of [-12,-7])site(3.7*a,b,.56,.66,.6,2.65,wood)
  site(a*3,-3,2,.15,4,.15,dark);site(a*3,-3,4,.65,.8,.65,white,oct,0,glow)
 }
-site(0,-9,.24,3,.33,3,white,round);site(0,-9,1,.5,1.7,.5,teal);site(0,-9,2,.95,.95,.95,gold,leaf)
+
 site(1,5,2.45,8,4.8,12,white)
 for(let a of [-1,1]){
  site(1+a*2.15,5,5.59,4.74,.35,12.9,red,cube,-a*.38)
@@ -194,9 +214,9 @@ for(let s of [-1,1]){
  props.push(part(1.26*s,.36,.8*t,1.43,.045,.12,0x142135))
  }}
 let keys={},x,y,z,vx,vy,vz,yaw,spin,last=0
-function reset(){x=12;y=12;z=20;yaw=.22;spin=vx=vy=vz=0}
+function reset(){x=7;y=7;z=14;yaw=.14;spin=vx=vy=vz=0}
 reset()
-dest.onchange=()=>{reset();[x,y,z]=[[12,12,20],[65,16,185],[96,13,37],[-29,12,29],[8,100,110],[10,10,48],[1,6,46],[-3,6,12]][dest.selectedIndex];yaw=[.22,.22,.22,.22,.22,2.99,3.16,-.21][dest.selectedIndex]}
+dest.onchange=()=>{reset();[x,y,z]=[[7,7,14],[65,16,185],[96,13,37],[-29,12,29],[8,100,110],[10,10,48],[1,6,46],[14,6,53]][dest.selectedIndex];yaw=[.14,.22,.22,.22,.22,2.99,3.16,2.53][dest.selectedIndex]}
 onkeydown=e=>{if(e.target===pix&&e.key.startsWith('Arrow'))return;keys[e.key.toLowerCase()]=1;if(e.key=='r'){reset();dest.selectedIndex=0}}
 onkeyup=e=>delete keys[e.key.toLowerCase()];onblur=()=>keys={}
 document.querySelectorAll('[data-k]').forEach(e=>{
@@ -210,13 +230,13 @@ let ctx=map.getContext('2d')
 const base=document.createElement('canvas');base.width=base.height=308
 let g=base.getContext('2d');g.fillStyle='#344f44';g.fillRect(0,0,308,308);g.translate(154,154);g.scale(.55,.55)
 for(let [x,z,u,v,name,type] of roads){g.strokeStyle=type=='primary'?'#ffcc72':'#d3d9ce';g.lineWidth=type=='primary'?6:3;g.beginPath();g.moveTo(x,z);g.lineTo(u,v);g.stroke()}
-for(let [x,z] of [[2,0],[6,68],[1,55],[58,161],[87,16],[-36,9]]){g.fillStyle='#ff9252';g.fillRect(x-6,z-6,12,12)}
+for(let [x,z] of [[2,0],[6.53,61.13],[1,55],[58,161],[87,16],[-36,9]]){g.fillStyle='#ff9252';g.fillRect(x-6,z-6,12,12)}
 let tick=0
 function mini(){
  if(++tick%3!==1)return
  let best=Infinity,title='Edealina'
  for(let [a,b,u,v,n] of roads){if(!n)continue;let dx=u-a,dz=v-b,k=clamp(((x-a)*dx+(z-b)*dz)/(dx*dx+dz*dz),0,1),d=Math.hypot(x-a-k*dx,z-b-k*dz);if(d<best){best=d;title=n}}
- street.textContent=Math.hypot(x-1.6,z-55)<9.5?'Pit Dog do Zezé · aprox.':Math.hypot(x-5,z-66)<21?'Praça da Igreja':Math.hypot(x-2.5,z)<13?'Coreto · Praça central':best<18?title:'Edealina · GO'
+ street.textContent=Math.hypot(x-1.6,z-55)<9.5?'Pit Dog do Zezé · aprox.':Math.hypot(x-6.53,z-61.13)<7?'Coreto · Praça da Igreja':Math.hypot(x-5,z-66)<21?'Praça da Igreja':Math.hypot(x-2.5,z)<13?'Arco · Praça central':best<18?title:'Edealina · GO'
  let c=ctx;c.drawImage(base,0,0);c.save();c.translate(154+x*.55,154+z*.55);c.rotate(-yaw);c.fillStyle='#61ffe4';c.strokeStyle='#0c2434';c.lineWidth=4;c.beginPath();c.moveTo(0,-19);c.lineTo(13,12);c.lineTo(0,7);c.lineTo(-13,12);c.closePath();c.fill();c.stroke();c.restore();alt.textContent=Math.round(y*4)+' m'
 }
 let clamp=(n,l,h)=>Math.min(h,Math.max(n,l)),key=k=>keys[k]||0

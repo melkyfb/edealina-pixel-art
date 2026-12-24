@@ -1,0 +1,184 @@
+<!doctype html><html lang=pt-BR><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1,user-scalable=no"><title>Edealina</title>
+<style>
+*{box-sizing:border-box;user-select:none}body{margin:0;overflow:hidden;background:#ffce94;color:white;font:600 14px Arial;touch-action:none}#view{width:100%;height:100%;position:fixed;image-rendering:pixelated}section,aside,nav,article,footer,header{position:fixed;display:flex;align-items:center;gap:10px}section,aside,nav,article,.pad,header button,dialog{background:#122534ed;border:1px solid #ffffff35;box-shadow:0 5px 18px #10243533;border-radius:18px;padding:8px;color:white}header{top:24px;left:26px;text-shadow:0 2px 4px #102435,0 0 10px #102435;font-size:23px;letter-spacing:-1px}header svg{width:48px;filter:drop-shadow(0 3px 0 #16324250)}small{display:block;font:bold 10px monospace;letter-spacing:2px;margin-top:3px}nav{top:24px;right:24px;gap:3px;padding:5px}button{font:inherit;color:inherit;border:0;background:transparent;border-radius:13px;padding:11px 15px;cursor:pointer}button:hover{background:#ffffff20}.on{background:#ffce76!important;color:#182938}section{bottom:24px;right:24px;display:block;padding:17px 19px;width:230px}b{float:right;color:#83efcd;font-family:monospace}input{width:100%;accent-color:#79eaca;margin:14px 0 0;cursor:pointer}aside{left:24px;bottom:24px;display:block}#map{width:154px;display:block;border-radius:11px}aside div{padding:9px 4px 2px;font: bold 12px monospace}article{bottom:24px;left:50%;transform:translateX(-50%);padding:8px 16px;white-space:nowrap;font-size:12px}kbd{background:#ffffff21;padding:6px;border-radius:5px}article button{padding:6px;color:#89f4d5}footer{display:none}dialog{padding:24px;line-height:2}dialog::backdrop{background:#10223877}.pad{display:grid;grid-template-columns:repeat(3,46px)}.pad button{height:46px;padding:0;font-size:19px}.pad button:active{background:#79eaca;color:black}
+@media(pointer:coarse),(max-width:990px){article{display:none}footer{display:flex;bottom:14px;left:12px;right:12px;justify-content:space-between}.pad{grid-template-columns:repeat(3,40px);padding:4px}.pad button{height:41px}header{left:12px;top:13px;font-size:17px;gap:5px}header svg{width:32px}small{font-size:8px}nav{right:10px;top:10px}nav span{display:none}nav button{padding:8px;font-size:16px}aside{left:12px;bottom:122px;padding:5px}#map{width:90px}aside div{font-size:10px}section{right:12px;bottom:122px;width:145px;padding:12px;font-size:12px}input{margin-top:6px}}
+@media(max-height:520px){aside,section{bottom:auto;top:65px}#map{width:72px}}
+#dest{position:fixed;top:85px;left:24px;background:#122534ed;color:white;border:1px solid #ffffff45;border-radius:10px;padding:10px;font-weight:bold;max-width:180px}#credit{position:fixed;bottom:2px;left:15px;color:white;font:11px Arial;text-shadow:0 1px 3px black;background:#13233199}#street{position:fixed;bottom:87px;left:50%;transform:translateX(-50%);background:#122534da;border-radius:14px;padding:7px 12px;font-size:12px;white-space:nowrap}@media(max-width:990px),(pointer:coarse){#dest{top:57px;left:10px;padding:6px;max-width:147px}#street{bottom:99px;font-size:10px}footer{bottom:17px}}@media(max-height:520px){#dest{left:118px;top:64px}#street{bottom:24px}}</style>
+<canvas id=view></canvas>
+<header><svg viewBox="0 0 16 16"><path fill="#183347" d="M0 7h2V5h2V3h2V1h4v2h2v2h2v2h2v2h-2v6H2V9H0Z"/><path fill="#ff805d" d="M2 7h2V5h2V3h4v2h2v2h2v1H2Z"/><path fill="#ffedbc" d="M4 8h8v5H4Z"/><path fill="#225064" d="M7 10h2v4H7Z"/></svg><div>Edealina<small>GOIÁS · BRASIL</small></div></header>
+<select id=dest aria-label="Ir para"><option>Praça central</option><option>Estádio Orlando de Barros</option><option>Ginásio</option><option>Colégio E.O.S.</option><option>Vista aérea</option></select><div id=street></div><a id=credit href="https://www.openstreetmap.org/copyright" target="_blank">© OpenStreetMap contributors · ODbL</a><nav><button aria-label="Dia">☀ <span>Dia</span></button><button class=on aria-label="Pôr do sol">◒ <span>Pôr do sol</span></button><button aria-label="Noite">☾ <span>Noite</span></button></nav>
+<aside><canvas id=map width=308 height=308></canvas><div>ALT <b id=alt></b></div></aside>
+<section>Pixel art <b id=val></b><input aria-label="Pixel art" id=pix type=range value=12></section>
+<article><kbd>W A S D</kbd> Mover <kbd>Q E</kbd> Girar <kbd>↑ ↓</kbd> Altura <button onclick="help.showModal()">? Ajuda</button></article>
+<footer><div class=pad><i></i><button data-k=w>▲</button><i></i><button data-k=a>◀</button><button data-k=s>▼</button><button data-k=d>▶</button></div><div class=pad><button data-k=q>↶</button><button data-k=arrowup>＋</button><button data-k=e>↷</button><i></i><button data-k=arrowdown>−</button></div></footer>
+<dialog id=help>W / S · Avançar e recuar<br>A / D · Deslocar para os lados<br>Q / E ou ← / → · Girar<br>↑ / ↓ · Subir e descer<br>R · Voltar ao início<br><button class=on onclick="help.close()">Continuar</button></dialog>
+<script>__THREE__</script><script>
+const T=THREE,scene=new T.Scene,cam=new T.PerspectiveCamera(58,1,.2,520),r=new T.WebGLRenderer({canvas:view,antialias:true}),{roads,homes}=__MAPA__
+let seed=55,rand=()=> (seed=seed*16807%2147483647)/2147483647
+const cube=new T.BoxGeometry,leaf=new T.DodecahedronGeometry(.56),cone=new T.ConeGeometry(.7,1,4),round=new T.CylinderGeometry(.5,.5,1,12),batches=new Map,lit=new T.MeshLambertMaterial,glow=new T.MeshBasicMaterial,axis=new T.Object3D
+const models={};let active=null;function box(x,y,z,w,h,d,c,g=cube,rz=0,ry=0,m=lit){
+ axis.position.set(x,y,z);axis.scale.set(w,h,d);axis.rotation.set(0,ry,rz);axis.updateMatrix()
+ if(active&&location.search.includes('export'))(models[active]??=[]).push([g,axis.matrix.clone(),c])
+ let key=g.id+'-'+m.id;if(!batches.has(key))batches.set(key,{g,m,list:[]})
+ batches.get(key).list.push([axis.matrix.clone(),new T.Color(c)])
+}
+let white=0xffefd0,wood=0x724738,dark=0x264157,red=0xc95038
+function tree(x,z,h=5){
+ box(x,h*.28,z,.45,h*.55,.45,wood)
+ box(x,h*.71,z,h*.75,h*.82,h*.72,[0x579349,0x87b741,0x348364,0xb3bf40][Math.floor(rand()*4)],leaf,rand())
+}
+function roof(x,y,z,w,d,c){
+ for(let s of [-1,1])box(x+s*w*.25,y+w*.119,z,w*.59,.38,d+.9,c,cube,-s*.45)
+ for(let i=0;i<6;i++)box(x,y+i*w*.04,z,w*(1-i/6),w*.05,d,white)
+}
+
+box(0,-.55,0,1400,1,1400,0x99aa55)
+for(let [x,z,u,v,name,type] of roads){
+ let l=Math.hypot(u-x,v-z),a=Math.atan2(x-u,z-v),w=type=='primary'?4.4:3
+ box((x+u)/2,0,(z+v)/2,w+1.25,.1,l+1,0xdec59e,cube,0,a)
+ box((x+u)/2,.069,(z+v)/2,w,.06,l+.6,0x62666b,cube,0,a)
+ if(w>4)for(let i=1;i<l;i+=3)box(x+(u-x)*i/l,.12,z+(v-z)*i/l,.1,.02,1.6,0xffcf6a,cube,0,a)
+}
+for(let [x,z,k,a] of homes){
+ if(k<4){tree(x,z,3+rand()*2);continue}
+ let h=k%11?1.32:2.6,c=[0xffc966,0x86c5bd,0xff9976,white,0xe1d5be,0xfef2df][k%6]
+ function local(i,j,y,w,H,d,col,roll=0,m=lit){box(x+i*Math.cos(a)+j*Math.sin(a),y,z-i*Math.sin(a)+j*Math.cos(a),w,H,d,col,cube,roll,a,m)}
+ local(0,0,h/2,3.25,h,3.8,c)
+ for(let side of [-1,1]){
+ local(side*.86,0,h+.32,1.98,.22,4.1,[red,0xb74727,0xe17943,0x988f83][k%4],-side*.34)
+ local(.6,side*1.91,.77,.82,.6,.06,white,0,glow)
+ local(-.65,side*1.91,.54,.56,1.1,.06,wood)
+ }
+ if(k%3==0)tree(x+2,z,2.9)
+ if(k%5==0){local(0,-2.4,1.7,.09,3.4,.09,dark);local(0,-2.4,3.45,.32,.35,.32,0xffde87,0,glow)}
+}
+for(let i=0;i<150;i++){let a=rand()*6.28,l=365+rand()*100;box(Math.sin(a)*l,-8,Math.cos(a)*l,160,35+rand()*70,135,0x668250,leaf,0,a)}
+for(let i=0;i<1600;i++){let x=rand()*680-340,z=rand()*680-340;if(Math.abs(x)>255||Math.abs(z)>230)tree(x,z,4)}
+active='Praca'
+// Praça entre as ruas 12 e 13
+box(2.5,.09,.2,17,.22,17,0xe6c596,round)
+box(2.5,.19,.2,14,.13,14,0x91ba54,round)
+for(let a of [-.16,1.41])box(2.5,.27,.2,1.45,.1,15,0xffdaaa,cube,0,a)
+for(let i=0;i<8;i++){let a=i*.785+.32,x=2.5+Math.sin(a)*6,z=.2+Math.cos(a)*6
+ if(i%2==0)tree(x,z,4.7)
+ else {box(x,2,z,.14,4,.14,dark);box(x,4,z,.53,.67,.53,0xffdd80,cube,0,0,glow)}
+ box(2.5+Math.sin(a)*4,.62,.2+Math.cos(a)*4,1.9,.45,.52,wood,cube,0,a)
+}
+box(2.5,.38,.2,4,.26,4,white,round);box(2.5,.61,.2,1.6,.35,1.6,wood);box(2.5,2,.2,.65,3,.65,white)
+for(let i=0;i<8;i++){
+ let a=i*Math.PI/4+.32,ax=Math.sin(a),az=Math.cos(a)
+ for(let j of [-1,1]){
+ box(2.5+ax*4+j*.66*az,.41,.2+az*4-j*.66*ax,.15,.36,.38,dark,cube,0,a)
+ box(2.5+ax*4.27+j*.66*az,.87,.2+az*4.27-j*.66*ax,.1,.69,.1,dark,cube,0,a)}
+ box(2.5+ax*4.27,1.1,.2+az*4.27,1.93,.29,.1,wood,cube,0,a)
+ for(let k=0;k<6;k++)box(2.5+ax*5.3+az*(k-3)*.23,.53,.2+az*5.3-ax*(k-3)*.23,.38,.48,.38,k%2?0xE76F51:0xE9C46A,leaf)
+}
+box(2.5,3.86,.2,1.6,1.6,1.6,0x2A9D8F,leaf)
+for(let [x,z,w,d,a] of [[87,16,18,13,-.16],[-36,9,17,6,-.13]]){
+ active=w==18?'Ginasio':'Colegio'
+ function panel(i,j,y,W,H,D,col){box(x+i*Math.cos(a)+j*Math.sin(a),y,z-i*Math.sin(a)+j*Math.cos(a),W,H,D,col,cube,0,a)}
+ for(let side of [-1,1]){
+ for(let i=-8;i<=8;i+=2)panel(i,side*d/2,2.1,.24,4.2,.42,0x2A9D8F)
+ panel(0,side*d/2,.5,w,1,.25,0x264653)
+ panel(0,side*(d/2+.2),1.3,3,2.6,.22,0x264653)
+ panel(0,side*(d/2+1),2.8,5,.22,2,0xE9C46A)
+ for(let i of [-2,2])panel(i,side*(d/2+1.8),1.4,.18,2.8,.18,0x2A9D8F)
+ }
+ if(w==18)for(let i=-6;i<=6;i++){let j=Math.sqrt(49-i*i)*.38;panel(0,i,4.3+j,18.9,.44,1.16,0x2A9D8F)}
+ box(x,2,z,w,4,d,white,cube,0,a);box(x,4.2,z,w+.6,.5,d+.6,0x437998,cube,0,a)
+ for(let i=-6;i<=6;i+=2)box(x+i*Math.cos(a)+d/2*Math.sin(a),2,z-i*Math.sin(a)+d/2*Math.cos(a),1,2,.18,dark,cube,0,a)
+}
+active="Estadio";function pitch(i,j,y,w,h,d,c){box(58+(i-j)*.707,y,161+(i+j)*.707,w,h,d,c,cube,0,-.785)}
+pitch(0,0,.1,17,.3,24,0x328451)
+for(let t of [-1,1]){pitch(7*t,0,.28,.15,.05,21,white);pitch(0,t*10.5,.28,14,.05,.15,white);pitch(0,t*10.6,.95,4,1.4,.22,white);pitch(t*8,0,1,1.6,2,19,0x6997ac)}
+pitch(0,0,.28,14,.05,.15,white)
+for(let side of [-1,1]){
+ for(let i=0;i<4;i++)pitch(side*(8+i*.65),0,1.95+i*.4,.74,.5,18,i%2?0x2A9D8F:white)
+ for(let j of [-9,9]){
+ pitch(side*11,j,4,.22,8,.22,dark);pitch(side*11,j,8,1,.9,2.6,0xE9C46A)
+ }
+ for(let j of [-7,0,7])pitch(side*10,j,3.7,.16,6,.16,dark)
+ pitch(side*9.7,0,6.7,4,.23,17,0x2A9D8F)
+ pitch(0,side*7.5,.29,7,.05,.13,white)
+ for(let j of [-3.5,3.5])pitch(j,side*9,.29,.13,.05,3,white)
+}
+for(let i=0;i<24;i++){let a=i*Math.PI/12;box(58+2.3*Math.sin(a),.3,161+2.3*Math.cos(a),.64,.05,.12,white,cube,0,a)}
+active=null
+for(let {g,m,list} of batches.values()){
+ let mesh=new T.InstancedMesh(g,m,list.length)
+ list.forEach(([mat,c],i)=>{mesh.setMatrixAt(i,mat);mesh.setColorAt(i,c)})
+ mesh.castShadow=mesh.receiveShadow=m===lit;scene.add(mesh)
+}
+const sun=new T.DirectionalLight,ambient=new T.HemisphereLight(0xffeeef,0xe4bdb1,1.7)
+scene.add(sun,ambient);lit.flatShading=true;r.shadowMap.enabled=true;r.shadowMap.autoUpdate=false;sun.castShadow=true
+Object.assign(sun.shadow.camera,{left:-300,right:300,top:300,bottom:-300,far:900});sun.shadow.camera.updateProjectionMatrix();sun.shadow.mapSize.set(2048,2048);sun.shadow.bias=-.00035
+scene.fog=new T.FogExp2(0xffbf98,.005)
+let sky=new T.Mesh(new T.SphereGeometry(425,32,24),new T.ShaderMaterial({side:T.BackSide,uniforms:{topC:{value:new T.Color},low:{value:scene.fog.color}},vertexShader:'varying vec3 p;void main(){p=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',fragmentShader:`varying vec3 p;uniform vec3 topC,low;void main(){vec3 v=normalize(p);float d=distance(v,normalize(vec3(-.29,.13,-1.)));gl_FragColor=vec4(mix(low,topC,smoothstep(-.04,.52,v.y))+vec3(1.,.76,.37)*(1.-smoothstep(.068,.07,d)+.34*exp(-7.*d)),1.);
+#include <colorspace_fragment>
+}`}))
+scene.add(sky);let lamp=new T.PointLight(0xffb044,0,23);lamp.position.set(0,6,5);scene.add(lamp)
+function time(i){lamp.intensity=[0,35,200][i];
+ document.querySelectorAll('nav button').forEach((e,j)=>e.classList.toggle('on',i==j))
+ sky.material.uniforms.topC.value.set([0x429bea,0x916bad,0x071336][i]);scene.fog.color.set([0xc9f4ff,0xffb282,0x243668][i])
+ sun.position.set(-275,[440,210,315][i],-230);sun.color.set([0xfff6d8,0xffb469,0x839bff][i]);sun.intensity=[2,2.8,1.15][i];ambient.intensity=[1.75,1.57,.84][i];ambient.color.set([0xffffff,0xffe3e1,0xb7caff][i]);glow.color.set([0x557487,0xffce88,0xffbf52][i]);r.shadowMap.needsUpdate=true
+}
+document.querySelectorAll('nav button').forEach((e,i)=>e.onclick=()=>time(i));time(1)
+let drone=new T.Group,props=[]
+scene.add(drone)
+function part(x,y,z,w,h,d,c,g=cube){
+ let obj=new T.Mesh(g,new T.MeshStandardMaterial({color:c,emissive:c===0x00ffba?c:0}));obj.position.set(x,y,z);obj.scale.set(w,h,d);drone.add(obj);return obj
+}
+part(0,0,0,1.25,.46,.98,0x192335);part(0,.23,0,1.18,.21,.97,0xffb726);part(0,0,.505,.62,.08,.06,0x00ffba)
+for(let s of [-1,1]){
+ part(s*.47,-.34,0,.09,.35,.65,dark)
+ for(let t of [-1,1]){
+ part(.78*s,0,.5*t,1.24,.13,.19,dark).rotation.y=-s*t*.57
+ part(1.26*s,.13,.8*t,.34,.36,.34,0xffba29,round)
+ props.push(part(1.26*s,.36,.8*t,1.43,.045,.12,0x142135))
+ }}
+let keys={},x,y,z,vx,vy,vz,yaw,spin,last=0
+function reset(){x=12;y=12;z=20;yaw=.22;spin=vx=vy=vz=0}
+reset()
+dest.onchange=()=>{reset();[x,y,z]=[[12,12,20],[65,16,185],[96,13,37],[-29,12,29],[8,100,110]][dest.selectedIndex]}
+onkeydown=e=>{if(e.target===pix&&e.key.startsWith('Arrow'))return;keys[e.key.toLowerCase()]=1;if(e.key=='r'){reset();dest.selectedIndex=0}}
+onkeyup=e=>delete keys[e.key.toLowerCase()];onblur=()=>keys={}
+document.querySelectorAll('[data-k]').forEach(e=>{
+ e.onpointerdown=a=>{e.setPointerCapture(a.pointerId);keys[e.dataset.k]=1}
+ e.onlostpointercapture=()=>delete keys[e.dataset.k]
+})
+function resize(){let f=(1+pix.value**1.45/105)*Math.max(1,innerWidth/1920);r.setSize(Math.round(innerWidth/f),Math.round(innerHeight/f),false);cam.aspect=innerWidth/innerHeight;cam.updateProjectionMatrix();val.textContent=pix.value+'%'}
+onresize=pix.oninput=resize;resize()
+let ctx=map.getContext('2d')
+
+const base=document.createElement('canvas');base.width=base.height=308
+let g=base.getContext('2d');g.fillStyle='#344f44';g.fillRect(0,0,308,308);g.translate(154,154);g.scale(.55,.55)
+for(let [x,z,u,v,name,type] of roads){g.strokeStyle=type=='primary'?'#ffcc72':'#d3d9ce';g.lineWidth=type=='primary'?6:3;g.beginPath();g.moveTo(x,z);g.lineTo(u,v);g.stroke()}
+for(let [x,z] of [[2,0],[58,161],[87,16],[-36,9]]){g.fillStyle='#ff9252';g.fillRect(x-6,z-6,12,12)}
+let tick=0
+function mini(){
+ if(++tick%3!==1)return
+ let best=Infinity,title='Edealina'
+ for(let [a,b,u,v,n] of roads){if(!n)continue;let dx=u-a,dz=v-b,k=clamp(((x-a)*dx+(z-b)*dz)/(dx*dx+dz*dz),0,1),d=Math.hypot(x-a-k*dx,z-b-k*dz);if(d<best){best=d;title=n}}
+ street.textContent=Math.hypot(x-2.5,z)<13?'Praça central':best<18?title:'Edealina · GO'
+ let c=ctx;c.drawImage(base,0,0);c.save();c.translate(154+x*.55,154+z*.55);c.rotate(-yaw);c.fillStyle='#61ffe4';c.strokeStyle='#0c2434';c.lineWidth=4;c.beginPath();c.moveTo(0,-19);c.lineTo(13,12);c.lineTo(0,7);c.lineTo(-13,12);c.closePath();c.fill();c.stroke();c.restore();alt.textContent=Math.round(y*4)+' m'
+}
+let clamp=(n,l,h)=>Math.min(h,Math.max(n,l)),key=k=>keys[k]||0
+function frame(now){
+ let dt=help.open?0:Math.min(.06,(now-last)/1000);last=now
+ let f=1-Math.exp(-4*dt),a=key('w')-key('s'),b=key('d')-key('a')
+ spin+=((Math.max(key('q'),key('arrowleft'))-Math.max(key('e'),key('arrowright')))*1.7-spin)*f;yaw+=spin*dt
+ let s=Math.sin(yaw),c=Math.cos(yaw)
+ vx+=((b*c-a*s)*24-vx)*f;vz+=((-a*c-b*s)*24-vz)*f;vy+=((key('arrowup')-key('arrowdown'))*9-vy)*f
+ x=clamp(x+vx*dt,-254,254);z=clamp(z+vz*dt,-222,222)
+ y=clamp(y+vy*dt,6,125)
+ let dist=Math.max(9,6.5/cam.aspect);drone.position.set(x,y-Math.max(0,y-25)*.004*dist*2.25+.065*Math.sin(now*.003),z);drone.rotation.set((vz*c+vx*s)*.008,yaw,-(vx*c-vz*s)*.009,'YXZ');props.forEach(p=>p.rotation.y=now*.035)
+ 
+ cam.position.set(x+s*dist,y+dist*.69,z+c*dist);cam.rotation.set(-.367-Math.max(0,y-25)*.004,yaw,0,'YXZ');sky.position.copy(cam.position)
+ mini();r.render(scene,cam);requestAnimationFrame(frame)
+}
+requestAnimationFrame(frame)
+</script></html>
+
+
+
+

@@ -1,0 +1,132 @@
+mod flight;
+use flight::{Flight, PLACES};
+use gloo_events::EventListener;
+use wasm_bindgen::prelude::*;
+use web_sys::{Element, HtmlDialogElement, HtmlInputElement, HtmlSelectElement};
+use yew::prelude::*;
+
+#[wasm_bindgen]
+extern "C" {
+    #[wasm_bindgen(js_name=startScene)]
+    fn start_scene(tick: &JsValue);
+    #[wasm_bindgen(js_name=setLight)]
+    fn light(i: usize);
+    #[wasm_bindgen(js_name=resizeScene)]
+    fn resize();
+}
+
+#[function_component(App)]
+fn app() -> Html {
+    let flight = use_mut_ref(Flight::default);
+    let place = use_node_ref();
+    let period = use_state(|| 1usize);
+    let pixel = use_state(|| "12".to_string());
+    let dialog = use_node_ref();
+    {
+        let f = flight.clone();
+        let selected = place.clone();
+        use_effect_with((), move |_| {
+            let window = web_sys::window().unwrap();
+            f.borrow_mut().go(0);
+            let sim = f.clone();
+            let tick =
+                Closure::<dyn FnMut(f64) -> Vec<f64>>::new(move |dt| sim.borrow_mut().step(dt));
+            start_scene(tick.as_ref());
+            let down = f.clone();
+            let press = EventListener::new(&window, "keydown", move |ev| {
+                let e = ev.unchecked_ref::<KeyboardEvent>();
+                if e.ctrl_key() || e.alt_key() || e.meta_key() {
+                    return;
+                }
+                let key = e.key().to_lowercase();
+                if key.starts_with("arrow")
+                    && matches!(
+                        e.target()
+                            .and_then(|t| t.dyn_into::<Element>().ok())
+                            .map(|el| el.tag_name())
+                            .as_deref(),
+                        Some("INPUT" | "SELECT")
+                    )
+                {
+                    return;
+                }
+                if key == "r" {
+                    selected
+                        .cast::<HtmlSelectElement>()
+                        .unwrap()
+                        .set_selected_index(0);
+                    down.borrow_mut().go(0);
+                } else {
+                    down.borrow_mut().keys.insert(key);
+                }
+            });
+            let up = f.clone();
+            let release = EventListener::new(&window, "keyup", move |ev| {
+                up.borrow_mut()
+                    .keys
+                    .remove(&ev.unchecked_ref::<KeyboardEvent>().key().to_lowercase());
+            });
+            let blur = EventListener::new(&window, "blur", move |_| f.borrow_mut().keys.clear());
+            move || drop((press, release, blur, tick))
+        });
+    }
+    let jump = {
+        let f = flight.clone();
+
+        Callback::from(move |e: Event| {
+            let select = e.target_unchecked_into::<HtmlSelectElement>();
+            let i = select.selected_index() as usize;
+            f.borrow_mut().go(i);
+            let _ = select.blur();
+        })
+    };
+    let filter = {
+        let p = pixel.clone();
+        Callback::from(move |e: InputEvent| {
+            p.set(e.target_unchecked_into::<HtmlInputElement>().value());
+            resize();
+        })
+    };
+    let pad = |key: &'static str, label: &'static str| {
+        let f = flight.clone();
+        let g = f.clone();
+        let down = Callback::from(move |e: PointerEvent| {
+            let el = e.current_target().unwrap().unchecked_into::<Element>();
+            let _ = el.set_pointer_capture(e.pointer_id());
+            f.borrow_mut().keys.insert(key.into());
+        });
+        let up = Callback::from(move |_: PointerEvent| {
+            g.borrow_mut().keys.remove(key);
+        });
+        html! {<button data-k={key} aria-label={key} onpointerdown={down} onlostpointercapture={up.clone()} onpointerup={up.clone()} onpointercancel={up}>{label}</button>}
+    };
+    let modal = |open: bool| {
+        let d = dialog.clone();
+        Callback::from(move |_: MouseEvent| {
+            let el = d.cast::<HtmlDialogElement>().unwrap();
+            if open {
+                let _ = el.show_modal();
+            } else {
+                el.close();
+            }
+        })
+    };
+    html! {<>
+    <canvas id="view"/>
+    <header><img width="42" alt="" src={concat!("data:image/svg+xml,",include_str!("icon.svg")).replace("#","%23")}/><div>{"Edealina"}<small>{"GOIÁS · BRASIL"}</small></div></header>
+    <select id="dest" ref={place} aria-label="Ir para" onchange={jump}>{for PLACES.iter().map(|(name,_)|html!{<option>{*name}</option>})}</select>
+    <div id="street"/><a id="credit" href="https://www.openstreetmap.org/copyright" target="_blank">{"© OpenStreetMap contributors · ODbL"}</a>
+    <nav>{for [("☀","Dia"),("◒","Pôr do sol"),("☾","Noite")].into_iter().enumerate().map(|(i,(icon,name))|{
+    let p=period.clone();
+    html!{<button aria-label={name} class={classes!((*period==i).then_some("on"))} onclick={Callback::from(move |_|{p.set(i);light(i);})}>{icon}<span>{format!(" {name}")}</span></button>}
+    })}</nav>
+    <aside><canvas id="map" width="308" height="308"/><div>{"ALT "}<b id="alt"/></div></aside>
+    <section>{"Pixel art"}<b id="val">{format!("{}%",*pixel)}</b><input aria-label="Pixel art" id="pix" type="range" value={(*pixel).clone()} oninput={filter}/></section>
+    <article><kbd>{"W A S D"}</kbd>{"Mover"}<kbd>{"Q E"}</kbd>{"Girar"}<kbd>{"↑ ↓"}</kbd>{"Altura"}<button onclick={modal(true)}>{"? Ajuda"}</button></article>
+    <footer><div class="pad"><i/>{pad("w","▲")}<i/>{pad("a","◀")}{pad("s","▼")}{pad("d","▶")}</div><div class="pad">{pad("q","↶")}{pad("arrowup","＋")}{pad("e","↷")}<i/>{pad("arrowdown","−")}</div></footer>
+    <dialog id="help" ref={dialog.clone()}>{"W / S · Avançar e recuar"}<br/>{"A / D · Deslocar para os lados"}<br/>{"Q / E ou ← / → · Girar"}<br/>{"↑ / ↓ · Subir e descer"}<br/>{"R · Voltar ao início"}<br/><button class="on" onclick={modal(false)}>{"Continuar"}</button></dialog>
+    </>}
+}
+fn main() {
+    yew::Renderer::<App>::new().render();
+}

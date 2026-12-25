@@ -13,17 +13,21 @@ Explore o centro de Edealina, Goiás, com um drone em terceira pessoa. Abra `ind
 
 ## Desenvolvimento
 
-Na raiz do projeto, com Blood 0.0.22 instalado, execute
+A interface usa Yew em Rust. O WebAssembly controla o voo, a inércia, o teclado, o toque e os destinos. Three.js desenha a cidade e o minimapa. O HTML inclui o módulo compilado e todos os dados necessários.
 
-```sh
-blood test
-blood check
-blood lint
-blood build
-blood run
+Para recompilar, use Rust estável e PowerShell 7 na raiz do projeto.
+
+```powershell
+rustup target add wasm32-unknown-unknown
+cargo install wasm-bindgen-cli --version 0.2.105 --locked
+./build.ps1
 ```
 
-O programa em Blood monta o HTML autônomo a partir de `modelo.html`, `mapa.json` e Three.js r160. A cena é gerada em JavaScript com instâncias de geometria compartilhada. Os sete GLBs são cópias independentes dos modelos para edição externa. Alterações nos GLBs não atualizam o HTML automaticamente.
+O script aceita `-Bindgen` com o caminho do executável. Edite `src/main.rs` para a interface, `src/flight.rs` para o voo, `src/style.css` para o estilo e `src/scene.js` para a cena. Use `cargo test` para testar a física. O HTML gerado é substituído em cada compilação.
+
+A [versão anterior em Blood](https://github.com/melkyfb/edealina-pixel-art/tree/dbe2250b20f202454772a06617e8df001d3ed318) permanece no histórico.
+
+Os sete GLBs são cópias independentes dos modelos para edição externa. Alterações nos GLBs não atualizam o HTML automaticamente.
 
 ## Cartografia e créditos
 

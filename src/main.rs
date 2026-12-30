@@ -1,6 +1,6 @@
 mod flight;
 use flight::{Flight, PLACES};
-use gloo_events::EventListener;
+use gloo_events::{EventListener, EventListenerOptions};
 use wasm_bindgen::prelude::*;
 use web_sys::{Element, HtmlDialogElement, HtmlInputElement, HtmlSelectElement};
 use yew::prelude::*;
@@ -38,45 +38,57 @@ fn app() -> Html {
                 Closure::<dyn FnMut(f64) -> Vec<f64>>::new(move |dt| sim.borrow_mut().step(dt));
             start_scene(tick.as_ref());
             let down = f.clone();
-            let press = EventListener::new(&window, "keydown", move |ev| {
-                let e = ev.unchecked_ref::<KeyboardEvent>();
-                if e.ctrl_key() || e.alt_key() || e.meta_key() {
-                    return;
-                }
-                let key = e.key().to_lowercase();
-                if key.starts_with("arrow")
-                    && matches!(
-                        e.target()
-                            .and_then(|t| t.dyn_into::<Element>().ok())
-                            .map(|el| el.tag_name())
-                            .as_deref(),
-                        Some("INPUT" | "SELECT")
-                    )
-                {
-                    return;
-                }
-                if matches!(
-                    key.as_str(),
-                    "arrowup" | "arrowdown" | "arrowleft" | "arrowright" | " "
-                ) {
-                    e.prevent_default();
-                }
-                if key == "r" {
-                    selected
-                        .cast::<HtmlSelectElement>()
-                        .unwrap()
-                        .set_selected_index(0);
-                    down.borrow_mut().go(0);
-                } else {
-                    down.borrow_mut().keys.insert(key);
-                }
-            });
+            let press = EventListener::new_with_options(
+                &window,
+                "keydown",
+                EventListenerOptions::enable_prevent_default(),
+                move |ev| {
+                    let e = ev.unchecked_ref::<KeyboardEvent>();
+                    if e.ctrl_key() || e.alt_key() || e.meta_key() {
+                        return;
+                    }
+                    let key = e.key().to_lowercase();
+                    if key.starts_with("arrow")
+                        && matches!(
+                            e.target()
+                                .and_then(|t| t.dyn_into::<Element>().ok())
+                                .map(|el| el.tag_name())
+                                .as_deref(),
+                            Some("INPUT" | "SELECT")
+                        )
+                    {
+                        return;
+                    }
+                    if matches!(
+                        key.as_str(),
+                        "arrowup" | "arrowdown" | "arrowleft" | "arrowright" | " "
+                    ) {
+                        e.prevent_default();
+                    }
+                    if key == "r" {
+                        selected
+                            .cast::<HtmlSelectElement>()
+                            .unwrap()
+                            .set_selected_index(0);
+                        down.borrow_mut().go(0);
+                    } else {
+                        down.borrow_mut().keys.insert(key);
+                    }
+                },
+            );
             let up = f.clone();
-            let release = EventListener::new(&window, "keyup", move |ev| {
-                up.borrow_mut()
-                    .keys
-                    .remove(&ev.unchecked_ref::<KeyboardEvent>().key().to_lowercase());
-            });
+            let release = EventListener::new_with_options(
+                &window,
+                "keyup",
+                EventListenerOptions::enable_prevent_default(),
+                move |ev| {
+                    let e = ev.unchecked_ref::<KeyboardEvent>();
+                    if e.key() == " " && up.borrow().keys.contains(" ") {
+                        e.prevent_default();
+                    }
+                    up.borrow_mut().keys.remove(&e.key().to_lowercase());
+                },
+            );
             let blur = EventListener::new(&window, "blur", move |_| f.borrow_mut().keys.clear());
             move || drop((press, release, blur, tick))
         });
@@ -84,7 +96,15 @@ fn app() -> Html {
     let switch_mode = {
         let f = flight.clone();
         let state = mode.clone();
-        Callback::from(move |_: MouseEvent| {
+        Callback::from(move |e: MouseEvent| {
+            if e.detail() > 0 {
+                if let Some(el) = e
+                    .current_target()
+                    .and_then(|t| t.dyn_into::<web_sys::HtmlElement>().ok())
+                {
+                    let _ = el.blur();
+                }
+            }
             let next = (*state + 1) % 3;
             f.borrow_mut().set_mode(next);
             state.set(next);

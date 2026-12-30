@@ -118,7 +118,7 @@ fn app() -> Html {
         let up = Callback::from(move |_: PointerEvent| {
             g.borrow_mut().keys.remove(key);
         });
-        html! {<button data-k={key} aria-label={key} onpointerdown={down} onlostpointercapture={up.clone()} onpointerup={up.clone()} onpointercancel={up}>{label}</button>}
+        html! {<button data-k={key} aria-label={if key==" " {"Pular"} else {key}} onpointerdown={down} onlostpointercapture={up.clone()} onpointerup={up.clone()} onpointercancel={up}>{label}</button>}
     };
     let modal = |open: bool| {
         let d = dialog.clone();
@@ -143,9 +143,9 @@ fn app() -> Html {
     })}</nav>
     <aside><canvas id="map" width="308" height="308"/><div>{if grounded {"VEL "} else {"ALT "}}<b id="alt"/></div></aside>
     <section>{"Pixel art"}<b id="val">{format!("{}%",*pixel)}</b><input aria-label="Pixel art" id="pix" type="range" value={(*pixel).clone()} oninput={filter}/></section>
-    <article>{if grounded {html!{<><kbd>{"W/S ↑↓"}</kbd>{if *mode==2 {"Cavalgar/recuar"} else {"Acelerar/recuar"}}<kbd>{"A/D ←→"}</kbd>{"Virar"}<kbd>{"Espaço"}</kbd>{"Frear"}</>}} else {html!{<><kbd>{"W A S D"}</kbd>{"Mover"}<kbd>{"Q E"}</kbd>{"Girar"}<kbd>{"↑ ↓"}</kbd>{"Altura"}</>}}}<button onclick={modal(true)}>{"? Ajuda"}</button></article>
-    <footer><div class="pad"><i/>{pad("w","▲")}<i/>{pad("a","◀")}{pad("s","▼")}{pad("d","▶")}</div><div class="pad">{pad("q","↶")}{pad("arrowup",if grounded {"▲"}else{"＋"})}{pad("e","↷")}<i/>{pad("arrowdown",if grounded {"▼"}else{"−"})}</div></footer>
-    <dialog id="help" ref={dialog.clone()}>{if grounded {if *mode==2 {"W / ↑ · Cavalgar; S / ↓ · Recuar"} else {"W / ↑ · Acelerar; S / ↓ · Ré"}} else {"W / S · Avançar e recuar"}}<br/>{if grounded {"A / D ou ← / → · Virar"}else{"A / D · Deslocar para os lados"}}<br/>{"Q / E ou ← / → · Girar"}<br/>{if grounded {"Espaço · Frear"}else{"↑ / ↓ · Subir e descer"}}<br/>{"R · Voltar ao início"}<br/><button class="on" onclick={modal(false)}>{"Continuar"}</button></dialog>
+    <article>{if grounded {html!{<><kbd>{"W/S ↑↓"}</kbd>{if *mode==2 {"Cavalgar/recuar"} else {"Acelerar/recuar"}}<kbd>{"A/D ←→"}</kbd>{"Virar"}<kbd>{"Espaço"}</kbd>{if *mode==2 {"Pular"}else{"Frear"}}</>}} else {html!{<><kbd>{"W A S D"}</kbd>{"Mover"}<kbd>{"Q E"}</kbd>{"Girar"}<kbd>{"↑ ↓"}</kbd>{"Altura"}</>}}}<button onclick={modal(true)}>{"? Ajuda"}</button></article>
+    <footer><div class="pad"><i/>{pad("w","▲")}<i/>{pad("a","◀")}{pad("s","▼")}{pad("d","▶")}</div><div class="pad">{pad("q","↶")}{pad("arrowup",if grounded {"▲"}else{"＋"})}{pad("e","↷")}{if *mode==2 {pad(" ","↟")} else {html!{<i/>}}}{pad("arrowdown",if grounded {"▼"}else{"−"})}</div></footer>
+    <dialog id="help" ref={dialog.clone()}>{if grounded {if *mode==2 {"W / ↑ · Cavalgar; S / ↓ · Recuar"} else {"W / ↑ · Acelerar; S / ↓ · Ré"}} else {"W / S · Avançar e recuar"}}<br/>{if grounded {"A / D ou ← / → · Virar"}else{"A / D · Deslocar para os lados"}}<br/>{"Q / E ou ← / → · Girar"}<br/>{if *mode==2 {"Espaço · Pular"} else if grounded {"Espaço · Frear"}else{"↑ / ↓ · Subir e descer"}}<br/>{"R · Voltar ao início"}<br/><button class="on" onclick={modal(false)}>{"Continuar"}</button></dialog>
     </>}
 }
 fn main() {

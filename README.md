@@ -45,7 +45,7 @@ Three.js sob licença MIT, incluída em THREE-LICENSE.txt.
 
 ## Edealina no chão
 
-O botão alterna **Drone → Gol branco → Cavalo → Drone**. No carro, W/↑ acelera, S/↓ dá ré, A/D ou ←/→ viram e Espaço freia; R retorna ao início. Ao trocar para o carro ou selecionar um destino, o veículo começa na via mapeada mais próxima. O carro segue o corredor viário e o minimapa mostra a velocidade. O cavalo pode sair das vias e explorar terrenos gramados, desviando dos contornos de casas mapeadas; W/↑ cavalga, S/↓ recua, A/D vira e Espaço para. Animações de repouso, caminhada e galope acompanham a velocidade.
+O botão alterna **Drone → Gol branco → Cavalo → Drone**. No carro, W/↑ acelera, S/↓ dá ré, A/D ou ←/→ viram e Espaço freia; R retorna ao início. Ao trocar para o carro ou selecionar um destino, o veículo começa na via mapeada mais próxima. O carro segue o corredor viário e o minimapa mostra a velocidade. O cavalo pode sair das vias e explorar terrenos gramados, desviando dos contornos de casas mapeadas; W/↑ cavalga, S/↓ recua, A/D vira e Espaço pula (ou ↟ na tela de toque). Animações de repouso, caminhada, galope e salto acompanham a velocidade.
 
 ### Edificações mais próximas da realidade
 
@@ -55,7 +55,7 @@ O mapa inclui 2.056 contornos de edifícios detectados por imagens aéreas, dent
 
 - Kenney: [House 1](https://poly.pizza/m/gAIES4rNfE) e [House 2](https://poly.pizza/m/7VSVwAg2T3), [City Kit – Suburban](https://kenney-assets.itch.io/city-kit-suburban).
 - Quaternius: [Normal Car 1](https://poly.pizza/m/Cz6yDaUcM9), [Cars](https://quaternius.com/packs/cars.html).
-- Quaternius: [Horse animado](https://poly.pizza/m/qvTrSG9pZF), com animações Idle, Walk e Gallop; GLTFLoader r160 (MIT) incorporado no HTML.
+- Quaternius: [Horse animado](https://poly.pizza/m/qvTrSG9pZF), com animações Idle, Walk, Gallop e Gallop_Jump; GLTFLoader r160 (MIT) incorporado no HTML.
 - Todos sob [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/). Os GLBs originais estão em assets/; o JSON contém geometria convertida para renderização instanciada e offline. Casas retangulares selecionadas recebem modelos ajustados à dimensão/orientação do contorno aberto; demais contornos usam paredes poligonais próprias. O Gol jogável é uma criação procedural inspirada no hatch brasileiro, não um modelo oficial Volkswagen.
 
 Para compilar no Linux: instale o target Rust e o wasm-bindgen 0.2.105 indicados acima e rode `python3 build.py` (opcional `--bindgen /caminho/wasm-bindgen`).

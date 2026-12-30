@@ -34,6 +34,8 @@ pub struct Flight {
     mode: u8,
     buildings: Vec<Building>,
     car_speed: f64,
+    jump_time: f64,
+    jump_pressed: bool,
     roads: Vec<Road>,
 }
 impl Default for Flight {
@@ -79,6 +81,8 @@ impl Default for Flight {
             mode: 0,
             buildings,
             car_speed: 0.,
+            jump_time: 0.,
+            jump_pressed: false,
             roads,
         }
     }
@@ -170,6 +174,8 @@ impl Flight {
             return;
         }
         self.mode = mode;
+        self.jump_time = 0.;
+        self.jump_pressed = false;
         self.keys.clear();
         self.speed = [0.; 4];
         self.car_speed = 0.;
@@ -181,6 +187,8 @@ impl Flight {
     }
     pub fn go(&mut self, i: usize) {
         self.pose = PLACES[i].1;
+        self.jump_time = 0.;
+        self.jump_pressed = false;
         self.speed = [0.; 4];
         self.car_speed = 0.;
         self.keys.clear();
@@ -198,7 +206,8 @@ impl Flight {
             let gas = k("w").max(k("arrowup")) - k("s").max(k("arrowdown"));
             let steering =
                 k("a").max(k("q")).max(k("arrowleft")) - k("d").max(k("e")).max(k("arrowright"));
-            let target = if k(" ") > 0. {
+            let space = k(" ") > 0.;
+            let target = if self.mode == 1 && space {
                 0.
             } else if gas >= 0. {
                 gas * if self.mode == 2 { 2.4 } else { 6.0 }
@@ -252,9 +261,21 @@ impl Flight {
             self.pose[0] = nx.clamp(-254., 254.);
             self.pose[2] = nz.clamp(-222., 222.);
             self.pose[1] = CAR_Y;
+            if self.mode == 2 {
+                const DURATION: f64 = 0.8;
+                if dt > 0. {
+                    if space && !self.jump_pressed && self.jump_time <= 0. {
+                        self.jump_time = DURATION;
+                    }
+                    self.jump_pressed = space;
+                    self.jump_time = (self.jump_time - dt).max(0.);
+                }
+                let phase = self.jump_time / DURATION;
+                self.pose[1] += 4. * 0.65 * phase * (1. - phase);
+            }
             return vec![
                 self.pose[0],
-                CAR_Y,
+                self.pose[1],
                 self.pose[2],
                 self.pose[3],
                 vx,
@@ -376,5 +397,31 @@ mod tests {
         f.set_mode(2);
         let landed = f.step(0.);
         assert!(!f.blocked(landed[0], landed[2]));
+    }
+    #[test]
+    fn space_jumps_once_and_lands_even_when_held() {
+        let mut f = Flight::default();
+        f.go(0);
+        f.set_mode(2);
+        f.keys.insert(" ".into());
+        assert!(f.step(0.05)[1] > CAR_Y);
+        let mut peak = CAR_Y;
+        for _ in 0..20 {
+            peak = peak.max(f.step(0.05)[1]);
+        }
+        assert!(peak > CAR_Y + 0.35);
+        assert_eq!(f.step(0.05)[1], CAR_Y);
+        for _ in 0..10 {
+            assert_eq!(f.step(0.05)[1], CAR_Y);
+        }
+        f.keys.clear();
+        f.step(0.05);
+        f.keys.insert(" ".into());
+        assert!(f.step(0.05)[1] > CAR_Y);
+        f.go(0);
+        assert_eq!(f.step(0.)[1], CAR_Y);
+        f.set_mode(1);
+        f.keys.insert(" ".into());
+        assert_eq!(f.step(0.05)[1], CAR_Y);
     }
 }

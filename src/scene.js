@@ -353,9 +353,9 @@ new EdealinaGLTFLoader().parse(horseBytes.buffer,'',data=>{
  model.position.set(-center.x,-bounds.min.y,-center.z)
  model.traverse(o=>{if(o.isMesh){o.castShadow=o.receiveShadow=true;o.frustumCulled=false}})
  horse.add(model);horseMixer=new T.AnimationMixer(model)
- for(let name of ['Idle','Walk','Gallop']){
+ for(let name of ['Idle','Walk','Gallop','Gallop_Jump']){
   const clip=T.AnimationClip.findByName(data.animations,name)
-  if(clip)horseActions[name]=horseMixer.clipAction(clip)
+  if(clip){const a=horseMixer.clipAction(clip);horseActions[name]=a;if(name==='Gallop_Jump'){a.setLoop(T.LoopOnce,1);a.clampWhenFinished=true}}
  }
  horseCurrent=horseActions.Idle;horseCurrent?.play()
 },error=>console.error('Modelo do cavalo:',error))
@@ -389,11 +389,11 @@ function frame(now){
  drone.visible=mode===0;gol.visible=mode===1;horse.visible=mode===2
  if(mode===2){
   horse.position.set(x,y,z);horse.rotation.y=yaw
-  const speed=Math.abs(carSpeed),action=horseActions[speed<.13?'Idle':speed<1.7?'Walk':'Gallop']
+  const speed=Math.abs(carSpeed),jumping=y>.11,action=horseActions[jumping?'Gallop_Jump':speed<.13?'Idle':speed<1.7?'Walk':'Gallop']
   if(action&&action!==horseCurrent){horseCurrent?.fadeOut(.16);action.reset().fadeIn(.16).play();horseCurrent=action}
-  if(horseCurrent){horseCurrent.timeScale=speed<.13?1:clamp(speed/(speed<1.7?1.1:2.3),.45,1.35);horseMixer.update(dt)}
+  if(horseCurrent){horseCurrent.timeScale=jumping?horseCurrent.getClip().duration/.8:speed<.13?1:clamp(speed/(speed<1.7?1.1:2.3),.45,1.35);horseMixer.update(dt)}
   const dist=Math.max(3.3,2.55/cam.aspect)
-  cam.position.set(x+s*dist+c*.95,y+1.95,z+c*dist-s*.95);cam.lookAt(x-s*1.1,y+.72,z-c*1.1)
+  cam.position.set(x+s*dist+c*.95,2.055,z+c*dist-s*.95);cam.lookAt(x-s*1.1,.825+(y-.105)*.3,z-c*1.1)
  }else if(mode===1){
   gol.position.set(x,y,z);gol.rotation.y=yaw
   wheelSpin+=carSpeed*dt/.2

@@ -1,7 +1,8 @@
 function startScene(advance){
 const [view,map,street,alt,pix,help]=['view','map','street','alt','pix','help'].map(id=>document.getElementById(id))
 
-const T=THREE,scene=new T.Scene,cam=new T.PerspectiveCamera(58,1,.2,520),r=new T.WebGLRenderer({canvas:view,antialias:true}),{roads,homes}=__MAPA__
+const lowpoly=__MODELS__,modelPlacements=new Map;
+const T=THREE,scene=new T.Scene,cam=new T.PerspectiveCamera(58,1,.2,520),r=new T.WebGLRenderer({canvas:view,antialias:true}),{roads,homes,buildingFootprints=[]}=__MAPA__
 let seed=55,rand=()=> (seed=seed*16807%2147483647)/2147483647
 const cube=new T.BoxGeometry,leaf=new T.DodecahedronGeometry(.56),cone=new T.ConeGeometry(.7,1,4),round=new T.CylinderGeometry(.5,.5,1,12),batches=new Map,lit=new T.MeshLambertMaterial,glow=new T.MeshBasicMaterial,axis=new T.Object3D
 const models={};let active=null;function box(x,y,z,w,h,d,c,g=cube,rz=0,ry=0,m=lit){
@@ -27,21 +28,124 @@ for(let [x,z,u,v,name,type] of roads){
  box((x+u)/2,.069,(z+v)/2,w,.06,l+.6,0x62666b,cube,0,a)
  if(w>4)for(let i=1;i<l;i+=3)box(x+(u-x)*i/l,.12,z+(v-z)*i/l,.1,.02,1.6,0xffcf6a,cube,0,a)
 }
-for(let [x,z,k,a] of homes){
- let u=(x-5)*.986+(z-70)*.17,v=(z-70)*.986-(x-5)*.17
- if(Math.abs(u)<14&&Math.abs(v)<19)continue
- if(k<4){tree(x,z,3+rand()*2);continue}
- let h=k%11?1.32:2.6,c=[0xffc966,0x86c5bd,0xff9976,white,0xe1d5be,0xfef2df][k%6]
- function local(i,j,y,w,H,d,col,roll=0,m=lit){box(x+i*Math.cos(a)+j*Math.sin(a),y,z-i*Math.sin(a)+j*Math.cos(a),w,H,d,col,cube,roll,a,m)}
- local(0,0,h/2,3.25,h,3.8,c)
- for(let side of [-1,1]){
- local(side*.86,0,h+.32,1.98,.22,4.1,[red,0xb74727,0xe17943,0x988f83][k%4],-side*.34)
- local(.6,side*1.91,.77,.82,.6,.06,white,0,glow)
- local(-.65,side*1.91,.54,.56,1.1,.06,wood)
- }
- if(k%3==0)tree(x+2,z,2.9)
- if(k%5==0){local(0,-2.4,1.7,.09,3.4,.09,dark);local(0,-2.4,3.45,.32,.35,.32,0xffde87,0,glow)}
+// Footprints derived from the open Microsoft Global ML Building Footprints dataset.
+// Preserve hand-built landmarks; heights, facades and roof types are artistic estimates.
+const protectedSites=[[2.5,0,11,11],[5,70,16,22],[1.6,55,4.5,4.5],[87,16,12,9],[-36,9,11,6],[58,161,18,24]]
+const sites=(x,z)=>protectedSites.some(([cx,cz,wx,dz])=>Math.abs(x-cx)<wx&&Math.abs(z-cz)<dz)
+const houseBounds=[]
+function addModel(name,x,y,z,yaw,sx,sy,sz,overrides={}){
+ if(!modelPlacements.has(name))modelPlacements.set(name,[])
+ modelPlacements.get(name).push({x,y,z,yaw,sx,sy,sz,overrides})
 }
+function renderModels(){
+ for(let [name,placement] of modelPlacements){
+  const model=lowpoly[name];if(!model)continue
+  for(let group of model.groups){
+   let geo=new T.BufferGeometry()
+   geo.setAttribute('position',new T.Float32BufferAttribute(group.positions,3))
+   geo.setIndex(group.indices)
+   geo=geo.toNonIndexed();geo.computeVertexNormals()
+   const material=new T.MeshLambertMaterial({color:0xffffff,flatShading:true})
+   let mesh=new T.InstancedMesh(geo,material,placement.length)
+   placement.forEach((p,i)=>{
+    axis.position.set(p.x,p.y,p.z);axis.rotation.set(0,p.yaw,0);axis.scale.set(p.sx,p.sy,p.sz);axis.updateMatrix();mesh.setMatrixAt(i,axis.matrix)
+    const base=new T.Color().setRGB(...group.color)
+    mesh.setColorAt(i,p.overrides[group.name]===undefined?base:new T.Color(p.overrides[group.name]))
+   })
+   mesh.castShadow=mesh.receiveShadow=true;scene.add(mesh)
+  }
+ }
+}
+let pts=[],cols=[]
+function tri(a,b,c,col){
+  let cc=new T.Color(col)
+  for(let p of [a,b,c]){pts.push(...p);cols.push(cc.r,cc.g,cc.b)}
+}
+function footprintMesh(rings,h,wall,roofColor,top){
+ const [outer,...holes]=rings, triang=T.ShapeUtils.triangulateShape(outer.map(p=>new T.Vector2(...p)),holes.map(r=>r.map(p=>new T.Vector2(...p))))
+ let flat=rings.flat()
+ for(let ring of rings)for(let i=0;i<ring.length;i++){
+   let a=ring[i],b=ring[(i+1)%ring.length]
+   tri([a[0],.1,a[1]],[b[0],h,b[1]],[b[0],.1,b[1]],wall)
+   tri([a[0],.1,a[1]],[a[0],h,a[1]],[b[0],h,b[1]],wall)
+ }
+ for(let [a,b,c] of triang){
+   const u=flat[a],v=flat[b],w=flat[c];
+   tri([u[0],top,u[1]],[v[0],top,v[1]],[w[0],top,w[1]],roofColor)
+ }
+}
+function closestRoad(x,z){
+ let best=Infinity,point=[x,z]
+ for(let [a,b,u,v] of roads){
+  let dx=u-a,dz=v-b,l=dx*dx+dz*dz;if(l<.0001)continue
+  let t=Math.max(0,Math.min(1,((x-a)*dx+(z-b)*dz)/l)),p=[a+dx*t,b+dz*t],d=Math.hypot(x-p[0],z-p[1])
+  if(d<best){best=d;point=p}
+ }return [best,...point]
+}
+const walls=[0xe9ddc4,0xe9e1ca,0xe9bc9f,0xd8ded6,0xe5c677,0xc7d5cf,0xf1ede4,0xc3b2a0]
+const roofs=[0xca653e,0xa64a30,0xb95b42,0xda7952,0x9d8c80,0x99999a]
+for(let [x,z,w,d,a,rings] of buildingFootprints) {
+ if(!rings.length||w<.25||d<.25||sites(x,z))continue
+ const k=Math.abs(Math.round(x*123+z*337)),wall=walls[k%walls.length],rc=roofs[k%roofs.length]
+ const h=(w*d>38?1.85:k%17===0&&w*d>7?1.65:.76+(k%5)*.1)+.1
+ const area=Math.abs(rings[0].reduce((sum,p,i)=>{let q=rings[0][(i+1)%rings[0].length];return sum+p[0]*q[1]-q[0]*p[1]},0))/2
+ houseBounds.push([x,z,w,d])
+ const rectangular=area/(w*d)>.87&&d>.8&&w<10&&rings.length===1,kflat=k%7===0
+ // CC0 houses introduce shape/detail variety where a rectangular footprint is a good fit.
+ if(rectangular&&w>1.65&&d>1.05&&k%5<2&&!kflat){
+  const name=d/w>.75?'kenney-house2':'kenney-house1',model=lowpoly[name]
+  const [mw,mh,md]=model.bounds
+  const [,rx,rz]=closestRoad(x,z),toward=(rx-x)*Math.sin(a)+(rz-z)*Math.cos(a)
+  addModel(name,x,.1,z,a+(toward>0?0:Math.PI),w/mw,(h+.19*d)/mh,d/md,{roof:rc,_defaultMat:wall})
+  continue
+ }
+ footprintMesh(rings,h,wall,rectangular&&!kflat?wall:rc,h+.035)
+ // Pitched terracotta or grey roofs on rectangular houses; actual outlines remain in the walls.
+ if(rectangular&&!kflat){
+  const yaw=a+Math.PI/2,short=d,long=w
+  for(let side of [-1,1]){
+   let xx=x+Math.cos(yaw)*side*short*.25,zz=z-Math.sin(yaw)*side*short*.25
+   box(xx,h+short*.12,zz,short*.54,.09,long+.08,rc,cube,-side*.30,yaw)
+  }
+ }
+ // Small doors/windows facing the nearest mapped road. Approximate, not surveyed facades.
+ if(rectangular&&w>1.25&&d>.7){
+  let [,rx,rz]=closestRoad(x,z)
+  let dx=rx-x,dz=rz-z, lx=dx*Math.cos(a)-dz*Math.sin(a),lz=dx*Math.sin(a)+dz*Math.cos(a)
+  let frontLong=Math.abs(lz)/d>=Math.abs(lx)/w, angle=frontLong?a:a+Math.PI/2
+  let width=frontLong?w:d,depth=frontLong?d:w, side=(frontLong?lz:-lx)>=0?1:-1
+  function local(i,j,y,W,H,D,col,m=lit){box(x+i*Math.cos(angle)+j*Math.sin(angle),y,z-i*Math.sin(angle)+j*Math.cos(angle),W,H,D,col,cube,0,angle,m)}
+  local(-width*.18,side*(depth/2+.028),.34,Math.min(.29,width*.25),.47,.055,wood)
+  local(width*.18,side*(depth/2+.031),.55,Math.min(.48,width*.3),.31,.06,dark)
+  local(width*.18,side*(depth/2+.066),.55,Math.min(.37,width*.24),.24,.025,white,glow)
+ }
+}
+if(pts.length){
+ const geo=new T.BufferGeometry()
+ geo.setAttribute('position',new T.Float32BufferAttribute(pts,3))
+ geo.setAttribute('color',new T.Float32BufferAttribute(cols,3))
+ geo.computeVertexNormals()
+ const city=new T.Mesh(geo,new T.MeshLambertMaterial({vertexColors:true,side:T.DoubleSide,flatShading:true}))
+ city.castShadow=city.receiveShadow=true;scene.add(city)
+}
+// Keep the original procedural trees only when there is no mapped building or road underneath.
+for(let [x,z,k] of homes){
+ if(k>=4||sites(x,z)||houseBounds.some(([cx,cz,w,d])=>Math.abs(x-cx)<Math.max(w,d)*.58+.35&&Math.abs(z-cz)<Math.max(w,d)*.58+.35)||closestRoad(x,z)[0]<2.2)continue
+ tree(x,z,2.7+rand()*1.8)
+}
+// CC0 parked compact cars; position outside the playable lanes, avoid mapped buildings.
+const parked=[]
+for(let [x,z,u,v,,type] of roads){
+ if(parked.length>=30)break
+ const dx=u-x,dz=v-z,len=Math.hypot(dx,dz)
+ if(len<12||type==='primary')continue
+ let t=.45,px=x+t*dx-dz/len*2.1,pz=z+t*dz+dx/len*2.1
+ if(Math.abs(px)>240||Math.abs(pz)>210||sites(px,pz)||houseBounds.some(([cx,cz,w,d])=>Math.abs(px-cx)<Math.max(w,d)*.58+.9&&Math.abs(pz-cz)<Math.max(w,d)*.58+.9)||parked.some(p=>Math.hypot(px-p[0],pz-p[1])<9))continue
+ const [mw,mh,md]=lowpoly['quaternius-car1'].bounds
+ addModel('quaternius-car1',px,.1,pz,Math.atan2(dx,dz),.65/mw,.49/mh,1.45/md,{Blue:[0xf5f1e7,0x6f9ec3,0xbb4c39,0xa8aba2][parked.length%4]})
+ parked.push([px,pz])
+}
+renderModels()
 for(let i=0;i<150;i++){let a=rand()*6.28,l=365+rand()*100;box(Math.sin(a)*l,-8,Math.cos(a)*l,160,35+rand()*70,135,0x668250,leaf,0,a)}
 for(let i=0;i<1600;i++){let x=rand()*680-340,z=rand()*680-340;if(Math.abs(x)>255||Math.abs(z)>230)tree(x,z,4)}
 active='Praca'
@@ -194,6 +298,42 @@ for(let s of [-1,1]){
  part(1.26*s,.13,.8*t,.34,.36,.34,0xffba29,round)
  props.push(part(1.26*s,.36,.8*t,1.43,.045,.12,0x142135))
  }}
+// Compact white Gol-inspired 3D hatchback. A separate group keeps drone and car independent.
+const gol=new T.Group, wheels=[]
+scene.add(gol);gol.visible=false
+const paint=0xf8f8f2,glass=0x274b61,trim=0x19232e,tire=0x18191c
+function carPart(x,y,z,w,h,d,color,g=cube,rotation=0,parent=gol){
+ let obj=new T.Mesh(g,new T.MeshStandardMaterial({color,roughness:.72,metalness:.08,emissive:color===0xff5b42?0x661008:0}))
+ obj.position.set(x,y,z);obj.scale.set(w,h,d);obj.rotation.x=rotation
+ obj.castShadow=true;obj.receiveShadow=true;parent.add(obj);return obj
+}
+carPart(0,.34,0,.9,.36,1.86,paint)
+carPart(0,.48,-.52,.86,.13,.72,paint)
+carPart(0,.67,.05,.78,.41,1.05,paint)
+carPart(0,.91,.03,.76,.09,.93,paint)
+carPart(0,.7,-.50,.72,.32,.045,glass,cube,-.31)
+carPart(0,.7,.56,.72,.32,.04,glass,cube,.25)
+for(let side of [-1,1]){
+ carPart(side*.4,.72,-.14,.035,.25,.44,glass)
+ carPart(side*.4,.72,.29,.035,.25,.36,glass)
+ carPart(side*.45,.52,.02,.045,.045,1.38,trim)
+ carPart(side*.49,.66,-.43,.17,.13,.19,trim)
+ carPart(side*.46,.56,.03,.04,.035,.16,trim)
+ carPart(side*.31,.39,-.94,.28,.14,.08,0xfff4cd)
+ carPart(side*.31,.39,.94,.25,.15,.08,0xff5b42)
+ for(let sign of [-1,1]){
+  const pivot=new T.Group;pivot.position.set(side*.45,.2,sign*.59);gol.add(pivot)
+  const wheel=new T.Group;pivot.add(wheel)
+  const tyre=carPart(0,0,0,.40,.16,.40,tire,round,0,wheel);tyre.rotation.z=Math.PI/2
+  const hub=carPart(side*.09,0,0,.25,.05,.25,0xa4a7a5,round,0,wheel);hub.rotation.z=Math.PI/2
+  wheels.push({pivot,wheel,front:sign<0})
+ }
+}
+carPart(0,.26,-.94,.92,.14,.10,trim)
+carPart(0,.26,.94,.92,.14,.10,trim)
+carPart(0,.39,-.943,.33,.12,.04,trim)
+carPart(0,.38,.985,.26,.1,.03,0xe4e9ec)
+let modeCar=false,wheelSpin=0,carSpeed=0;
 let x,y,z,yaw,last=0
 function resize(){let f=(1+pix.value**1.45/105)*Math.max(1,innerWidth/1920);r.setSize(Math.round(innerWidth/f),Math.round(innerHeight/f),false);cam.aspect=innerWidth/innerHeight;cam.updateProjectionMatrix()}
 window.onresize=resize;resize()
@@ -209,7 +349,7 @@ function mini(){
  let best=Infinity,title='Edealina'
  for(let [a,b,u,v,n] of roads){if(!n)continue;let dx=u-a,dz=v-b,k=clamp(((x-a)*dx+(z-b)*dz)/(dx*dx+dz*dz),0,1),d=Math.hypot(x-a-k*dx,z-b-k*dz);if(d<best){best=d;title=n}}
  street.textContent=Math.hypot(x-1.6,z-55)<9.5?'Pit Dog do Zezé · aprox.':Math.hypot(x-6.53,z-61.13)<7?'Coreto · Praça da Igreja':Math.hypot(x-5,z-66)<21?'Praça da Igreja':Math.hypot(x-2.5,z)<13?'Arco · Praça central':best<18?title:'Edealina · GO'
- let c=ctx;c.drawImage(base,0,0);c.save();c.translate(154+x*.55,154+z*.55);c.rotate(-yaw);c.fillStyle='#61ffe4';c.strokeStyle='#0c2434';c.lineWidth=4;c.beginPath();c.moveTo(0,-19);c.lineTo(13,12);c.lineTo(0,7);c.lineTo(-13,12);c.closePath();c.fill();c.stroke();c.restore();alt.textContent=Math.round(y*4)+' m'
+ let c=ctx;c.drawImage(base,0,0);c.save();c.translate(154+x*.55,154+z*.55);c.rotate(-yaw);c.fillStyle='#61ffe4';c.strokeStyle='#0c2434';c.lineWidth=4;c.beginPath();c.moveTo(0,-19);c.lineTo(13,12);c.lineTo(0,7);c.lineTo(-13,12);c.closePath();c.fill();c.stroke();c.restore();alt.textContent=modeCar?Math.round(Math.abs(carSpeed)*14.4)+' km/h':Math.round(y*4)+' m'
 }
 const clamp=(n,l,h)=>Math.min(h,Math.max(n,l))
 window.setLight=time
@@ -219,9 +359,18 @@ function frame(now){
  const state=advance(dt)
  ;[x,y,z,yaw]=state
  const vx=state[4],vz=state[5],s=Math.sin(yaw),c=Math.cos(yaw)
- let dist=Math.max(9,6.5/cam.aspect);drone.position.set(x,y-Math.max(0,y-25)*.004*dist*2.25+.065*Math.sin(now*.003),z);drone.rotation.set((vz*c+vx*s)*.008,yaw,-(vx*c-vz*s)*.009,'YXZ');props.forEach(p=>p.rotation.y=now*.035)
- 
- cam.position.set(x+s*dist,y+dist*.69,z+c*dist);cam.rotation.set(-.367-Math.max(0,y-25)*.004,yaw,0,'YXZ');sky.position.copy(cam.position)
+ modeCar=state[6]===1;carSpeed=state[7]||0;drone.visible=!modeCar;gol.visible=modeCar
+ if(modeCar){
+  gol.position.set(x,y,z);gol.rotation.y=yaw
+  wheelSpin+=carSpeed*dt/.2
+  for(let {pivot,wheel,front} of wheels){pivot.rotation.y=front?(state[8]||0)*.4:0;wheel.rotation.x=-wheelSpin}
+  const dist=Math.max(4.6,3.5/cam.aspect)
+  cam.position.set(x+s*dist,y+2.2,z+c*dist);cam.lookAt(x-s*2.0,y+.66,z-c*2.0)
+ }else{
+  let dist=Math.max(9,6.5/cam.aspect);drone.position.set(x,y-Math.max(0,y-25)*.004*dist*2.25+.065*Math.sin(now*.003),z);drone.rotation.set((vz*c+vx*s)*.008,yaw,-(vx*c-vz*s)*.009,'YXZ');props.forEach(p=>p.rotation.y=now*.035)
+  cam.position.set(x+s*dist,y+dist*.69,z+c*dist);cam.rotation.set(-.367-Math.max(0,y-25)*.004,yaw,0,'YXZ')
+ }
+ sky.position.copy(cam.position)
  mini();r.render(scene,cam);requestAnimationFrame(frame)
 }
 requestAnimationFrame(frame)

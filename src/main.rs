@@ -20,6 +20,7 @@ fn app() -> Html {
     let flight = use_mut_ref(Flight::default);
     let place = use_node_ref();
     let period = use_state(|| 1usize);
+    let car = use_state(|| false);
     let pixel = use_state(|| "12".to_string());
     let dialog = use_node_ref();
     {
@@ -28,6 +29,9 @@ fn app() -> Html {
         use_effect_with((), move |_| {
             let window = web_sys::window().unwrap();
             f.borrow_mut().go(0);
+            if let Some(el) = selected.cast::<HtmlSelectElement>() {
+                el.set_selected_index(0);
+            }
             let sim = f.clone();
             let tick =
                 Closure::<dyn FnMut(f64) -> Vec<f64>>::new(move |dt| sim.borrow_mut().step(dt));
@@ -50,6 +54,12 @@ fn app() -> Html {
                 {
                     return;
                 }
+                if matches!(
+                    key.as_str(),
+                    "arrowup" | "arrowdown" | "arrowleft" | "arrowright" | " "
+                ) {
+                    e.prevent_default();
+                }
                 if key == "r" {
                     selected
                         .cast::<HtmlSelectElement>()
@@ -70,6 +80,15 @@ fn app() -> Html {
             move || drop((press, release, blur, tick))
         });
     }
+    let switch_mode = {
+        let f = flight.clone();
+        let state = car.clone();
+        Callback::from(move |_: MouseEvent| {
+            let next = !*state;
+            f.borrow_mut().set_car(next);
+            state.set(next);
+        })
+    };
     let jump = {
         let f = flight.clone();
 
@@ -114,17 +133,18 @@ fn app() -> Html {
     html! {<>
     <canvas id="view"/>
     <header><img width="42" alt="" src={concat!("data:image/svg+xml,",include_str!("icon.svg")).replace("#","%23")}/><div>{"Edealina"}<small>{"GOIÁS · BRASIL"}</small></div></header>
+    <button id="vehicle" aria-label="Alternar veículo" aria-pressed={(*car).to_string()} onclick={switch_mode}>{if *car {"🚗 Gol branco · Trocar para drone"} else {"🚁 Drone · Trocar para Gol branco"}}</button>
     <select id="dest" ref={place} aria-label="Ir para" onchange={jump}>{for PLACES.iter().map(|(name,_)|html!{<option>{*name}</option>})}</select>
-    <div id="street"/><a id="credit" href="https://www.openstreetmap.org/copyright" target="_blank">{"© OpenStreetMap contributors · ODbL"}</a>
+    <div id="street"/><a id="credit" href="https://www.openstreetmap.org/copyright" target="_blank">{"© OpenStreetMap contributors · ODbL"}</a><a id="building-credit" href="https://github.com/microsoft/GlobalMLBuildingFootprints" target="_blank">{"Edificações: Microsoft · CDLA 2.0"}</a>
     <nav>{for [("☀","Dia"),("◒","Pôr do sol"),("☾","Noite")].into_iter().enumerate().map(|(i,(icon,name))|{
     let p=period.clone();
     html!{<button aria-label={name} class={classes!((*period==i).then_some("on"))} onclick={Callback::from(move |_|{p.set(i);light(i);})}>{icon}<span>{format!(" {name}")}</span></button>}
     })}</nav>
-    <aside><canvas id="map" width="308" height="308"/><div>{"ALT "}<b id="alt"/></div></aside>
+    <aside><canvas id="map" width="308" height="308"/><div>{if *car {"VEL "} else {"ALT "}}<b id="alt"/></div></aside>
     <section>{"Pixel art"}<b id="val">{format!("{}%",*pixel)}</b><input aria-label="Pixel art" id="pix" type="range" value={(*pixel).clone()} oninput={filter}/></section>
-    <article><kbd>{"W A S D"}</kbd>{"Mover"}<kbd>{"Q E"}</kbd>{"Girar"}<kbd>{"↑ ↓"}</kbd>{"Altura"}<button onclick={modal(true)}>{"? Ajuda"}</button></article>
-    <footer><div class="pad"><i/>{pad("w","▲")}<i/>{pad("a","◀")}{pad("s","▼")}{pad("d","▶")}</div><div class="pad">{pad("q","↶")}{pad("arrowup","＋")}{pad("e","↷")}<i/>{pad("arrowdown","−")}</div></footer>
-    <dialog id="help" ref={dialog.clone()}>{"W / S · Avançar e recuar"}<br/>{"A / D · Deslocar para os lados"}<br/>{"Q / E ou ← / → · Girar"}<br/>{"↑ / ↓ · Subir e descer"}<br/>{"R · Voltar ao início"}<br/><button class="on" onclick={modal(false)}>{"Continuar"}</button></dialog>
+    <article>{if *car {html!{<><kbd>{"W/S ↑↓"}</kbd>{"Acelerar/recuar"}<kbd>{"A/D ←→"}</kbd>{"Virar"}<kbd>{"Espaço"}</kbd>{"Frear"}</>}} else {html!{<><kbd>{"W A S D"}</kbd>{"Mover"}<kbd>{"Q E"}</kbd>{"Girar"}<kbd>{"↑ ↓"}</kbd>{"Altura"}</>}}}<button onclick={modal(true)}>{"? Ajuda"}</button></article>
+    <footer><div class="pad"><i/>{pad("w","▲")}<i/>{pad("a","◀")}{pad("s","▼")}{pad("d","▶")}</div><div class="pad">{pad("q","↶")}{pad("arrowup",if *car {"▲"}else{"＋"})}{pad("e","↷")}<i/>{pad("arrowdown",if *car {"▼"}else{"−"})}</div></footer>
+    <dialog id="help" ref={dialog.clone()}>{if *car {"W / ↑ · Acelerar; S / ↓ · Ré"} else {"W / S · Avançar e recuar"}}<br/>{if *car {"A / D ou ← / → · Virar"}else{"A / D · Deslocar para os lados"}}<br/>{"Q / E ou ← / → · Girar"}<br/>{if *car {"Espaço · Frear"}else{"↑ / ↓ · Subir e descer"}}<br/>{"R · Voltar ao início"}<br/><button class="on" onclick={modal(false)}>{"Continuar"}</button></dialog>
     </>}
 }
 fn main() {

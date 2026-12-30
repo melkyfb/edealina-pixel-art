@@ -1,0 +1,27 @@
+#!/usr/bin/env python3
+"""Generate the self-contained Edealina page on Linux, macOS or Windows."""
+import argparse, base64, pathlib, subprocess
+ROOT=pathlib.Path(__file__).resolve().parent
+parser=argparse.ArgumentParser()
+parser.add_argument("--bindgen", default="wasm-bindgen")
+args=parser.parse_args()
+def run(*args):
+    subprocess.run(args,cwd=ROOT,check=True)
+def read(name):
+    return (ROOT/name).read_text(encoding="utf-8")
+run("cargo","build","--locked","--release","--target","wasm32-unknown-unknown")
+run(args.bindgen,"target/wasm32-unknown-unknown/release/edealina.wasm","--target","no-modules","--out-dir","target/web")
+wasm=base64.b64encode((ROOT/"target/web/edealina_bg.wasm").read_bytes()).decode("ascii")
+scene=read("src/scene.js").replace("__MAPA__",read("mapa.json")).replace("__MODELS__",read("assets/lowpoly-models.json"))
+html='''<!doctype html><html lang="pt-BR"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Edealina</title><style>'''+read("src/style.css")+'''</style></head>
+<body><script>'''+read("three.min.js")+'''
+</script><script>'''+scene+'''</script>
+<script>'''+read("target/web/edealina.js")+'''
+</script><script>
+wasm_bindgen({module_or_path:Uint8Array.from(atob("'''+wasm+'''"), c=>c.charCodeAt(0))})
+.catch(error=>{document.body.textContent='Falha ao iniciar Edealina: '+error;console.error(error)})
+</script></body></html>
+'''
+(ROOT/"index.html").write_text(html,encoding="utf-8",newline="\n")

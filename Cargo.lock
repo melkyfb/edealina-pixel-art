@@ -56,6 +56,7 @@ name = "edealina"
 version = "0.2.0"
 dependencies = [
  "gloo-events 0.2.0",
+ "serde_json",
  "wasm-bindgen",
  "web-sys",
  "yew",

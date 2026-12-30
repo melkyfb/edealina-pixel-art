@@ -42,3 +42,19 @@ Three.js sob licença MIT, incluída em THREE-LICENSE.txt.
 - A [Diocese de Itumbiara](https://diocesedeitumbiara.com.br/nossa-senhora-da-conceicao-aparecida-edealina/) situa a matriz na Avenida 21, quadra 46. A praça fica entre a fachada representada e a via.
 - O [Pit Dog do Zezé](https://www.solutudo.com.br/empresas/go/edealina/lanches-lanchonetes/pit-dog-do-zeze-22513015) foi posicionado aproximadamente junto à Rua 21. O letreiro é desenhado pelo navegador.
 - O coreto fica na praça da igreja. A praça circular das ruas 12 e 13 tem duas construções ligadas por um arco. A localização relativa segue a descrição local. As formas, cores e dimensões são aproximadas.
+
+## Edealina no chão
+
+Clique em **Trocar para Gol branco** para dirigir e em **Trocar para drone** para voltar a voar. No carro, W/↑ acelera, S/↓ dá ré, A/D ou ←/→ viram e Espaço freia; R retorna ao início. Ao trocar para o carro ou selecionar um destino, o veículo começa na via mapeada mais próxima. O carro segue o corredor viário e o minimapa mostra a velocidade.
+
+### Edificações mais próximas da realidade
+
+O mapa inclui 2.056 contornos de edifícios detectados por imagens aéreas, dentro da área do jogo, obtidos do conjunto [Microsoft Global ML Building Footprints](https://github.com/microsoft/GlobalMLBuildingFootprints) (Brasil, quadkey 210133003, atualização 2026-02-03), licenciado sob [CDLA Permissive 2.0](LICENSE-CDLA-Permissive-2.0.txt). Os contornos foram projetados na mesma origem e escala das vias. Os monumentos modelados manualmente são preservados. As alturas, cores, fachadas e telhados são estimativas artísticas em low poly, não medições nem fotografias das casas reais. Nenhuma imagem do Google Maps foi copiada ou distribuída. A contribuição OpenStreetMap permanece sob ODbL.
+
+### Modelos low poly CC0
+
+- Kenney: [House 1](https://poly.pizza/m/gAIES4rNfE) e [House 2](https://poly.pizza/m/7VSVwAg2T3), [City Kit – Suburban](https://kenney-assets.itch.io/city-kit-suburban).
+- Quaternius: [Normal Car 1](https://poly.pizza/m/Cz6yDaUcM9), [Cars](https://quaternius.com/packs/cars.html).
+- Todos sob [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/). Os GLBs originais estão em assets/; o JSON contém geometria convertida para renderização instanciada e offline. Casas retangulares selecionadas recebem modelos ajustados à dimensão/orientação do contorno aberto; demais contornos usam paredes poligonais próprias. O Gol jogável é uma criação procedural inspirada no hatch brasileiro, não um modelo oficial Volkswagen.
+
+Para compilar no Linux: instale o target Rust e o wasm-bindgen 0.2.105 indicados acima e rode `python3 build.py` (opcional `--bindgen /caminho/wasm-bindgen`).

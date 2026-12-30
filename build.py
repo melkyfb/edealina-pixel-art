@@ -12,12 +12,13 @@ def read(name):
 run("cargo","build","--locked","--release","--target","wasm32-unknown-unknown")
 run(args.bindgen,"target/wasm32-unknown-unknown/release/edealina.wasm","--target","no-modules","--out-dir","target/web")
 wasm=base64.b64encode((ROOT/"target/web/edealina_bg.wasm").read_bytes()).decode("ascii")
-scene=read("src/scene.js").replace("__MAPA__",read("mapa.json")).replace("__MODELS__",read("assets/lowpoly-models.json"))
+horse=base64.b64encode((ROOT/"assets/quaternius-horse.glb").read_bytes()).decode("ascii")
+scene=read("src/scene.js").replace("__HORSE__",horse).replace("__MAPA__",read("mapa.json")).replace("__MODELS__",read("assets/lowpoly-models.json"))
 html='''<!doctype html><html lang="pt-BR"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Edealina</title><style>'''+read("src/style.css")+'''</style></head>
 <body><script>'''+read("three.min.js")+'''
-</script><script>'''+scene+'''</script>
+</script><script>'''+read("assets/gltf-loader.js")+'''</script><script>'''+scene+'''</script>
 <script>'''+read("target/web/edealina.js")+'''
 </script><script>
 wasm_bindgen({module_or_path:Uint8Array.from(atob("'''+wasm+'''"), c=>c.charCodeAt(0))})

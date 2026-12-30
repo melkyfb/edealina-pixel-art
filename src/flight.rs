@@ -19,11 +19,20 @@ struct Road {
     v: f64,
     width: f64,
 }
+#[derive(Clone, Copy)]
+struct Building {
+    x: f64,
+    z: f64,
+    w: f64,
+    d: f64,
+    angle: f64,
+}
 pub struct Flight {
     pub keys: HashSet<String>,
     pose: [f64; 4],
     speed: [f64; 4],
-    car: bool,
+    mode: u8,
+    buildings: Vec<Building>,
     car_speed: f64,
     roads: Vec<Road>,
 }
@@ -49,11 +58,26 @@ impl Default for Flight {
                 })
             })
             .collect();
+        let buildings = map["buildingFootprints"]
+            .as_array()
+            .expect("edificações")
+            .iter()
+            .filter_map(|b| {
+                Some(Building {
+                    x: b.get(0)?.as_f64()?,
+                    z: b.get(1)?.as_f64()?,
+                    w: b.get(2)?.as_f64()?,
+                    d: b.get(3)?.as_f64()?,
+                    angle: b.get(4)?.as_f64()?,
+                })
+            })
+            .collect();
         Self {
             keys: HashSet::new(),
             pose: [0.; 4],
             speed: [0.; 4],
-            car: false,
+            mode: 0,
+            buildings,
             car_speed: 0.,
             roads,
         }
@@ -69,7 +93,24 @@ impl Flight {
             if ls < 0.0001 {
                 continue;
             }
-            let t = (((x - road.x) * dx + (z - road.z) * dz) / ls).clamp(0., 1.);
+            let (mut low, mut high) = (0.0_f64, 1.0_f64);
+            for (origin, delta, limit) in [(road.x, dx, 254.), (road.z, dz, 222.)] {
+                if delta.abs() < 1e-9 {
+                    if origin.abs() > limit {
+                        low = 2.;
+                        break;
+                    }
+                } else {
+                    let a = (-limit - origin) / delta;
+                    let b = (limit - origin) / delta;
+                    low = low.max(a.min(b));
+                    high = high.min(a.max(b));
+                }
+            }
+            if low > high {
+                continue;
+            }
+            let t = (((x - road.x) * dx + (z - road.z) * dz) / ls).clamp(low, high);
             let (nx, nz) = (road.x + t * dx, road.z + t * dz);
             let distance = (x - nx).hypot(z - nz);
             if best.is_none_or(|b| distance < b.0) {
@@ -92,18 +133,50 @@ impl Flight {
         self.pose[1] = CAR_Y;
         self.car_speed = 0.;
     }
-    pub fn set_car(&mut self, car: bool) {
-        if self.car == car {
+    fn blocked(&self, x: f64, z: f64) -> bool {
+        self.buildings.iter().any(|b| {
+            let dx = x - b.x;
+            let dz = z - b.z;
+            if dx.abs().max(dz.abs()) > b.w.max(b.d) + 0.4 {
+                return false;
+            }
+            let (s, c) = b.angle.sin_cos();
+            (dx * c - dz * s).abs() < b.w / 2. + 0.28 && (dx * s + dz * c).abs() < b.d / 2. + 0.28
+        })
+    }
+    fn place_horse(&mut self) {
+        self.pose[1] = CAR_Y;
+        if !self.blocked(self.pose[0], self.pose[2]) {
             return;
         }
-        self.car = car;
+        let (x, z) = (self.pose[0], self.pose[2]);
+        // Find nearby open ground, preferring the nearest unobstructed point.
+        for radius in 1..=50 {
+            for n in 0..24 {
+                let a = n as f64 * std::f64::consts::TAU / 24.;
+                let nx = (x + a.cos() * radius as f64 * 0.5).clamp(-254., 254.);
+                let nz = (z + a.sin() * radius as f64 * 0.5).clamp(-222., 222.);
+                if !self.blocked(nx, nz) {
+                    self.pose[0] = nx;
+                    self.pose[2] = nz;
+                    return;
+                }
+            }
+        }
+        self.place_car();
+    }
+    pub fn set_mode(&mut self, mode: u8) {
+        if self.mode == mode || mode > 2 {
+            return;
+        }
+        self.mode = mode;
         self.keys.clear();
         self.speed = [0.; 4];
         self.car_speed = 0.;
-        if car {
-            self.place_car();
-        } else {
-            self.pose[1] = 7.;
+        match mode {
+            1 => self.place_car(),
+            2 => self.place_horse(),
+            _ => self.pose[1] = 7.,
         }
     }
     pub fn go(&mut self, i: usize) {
@@ -111,24 +184,26 @@ impl Flight {
         self.speed = [0.; 4];
         self.car_speed = 0.;
         self.keys.clear();
-        if self.car {
-            self.place_car();
+        match self.mode {
+            1 => self.place_car(),
+            2 => self.place_horse(),
+            _ => {}
         }
     }
     pub fn step(&mut self, dt: f64) -> Vec<f64> {
         let dt = dt.clamp(0., 0.06);
         let k = |s: &str| if self.keys.contains(s) { 1.0_f64 } else { 0. };
         let f = 1. - (-4. * dt).exp();
-        if self.car {
+        if self.mode != 0 {
             let gas = k("w").max(k("arrowup")) - k("s").max(k("arrowdown"));
             let steering =
                 k("a").max(k("q")).max(k("arrowleft")) - k("d").max(k("e")).max(k("arrowright"));
             let target = if k(" ") > 0. {
                 0.
             } else if gas >= 0. {
-                gas * 6.0
+                gas * if self.mode == 2 { 2.4 } else { 6.0 }
             } else {
-                gas * 3.
+                gas * if self.mode == 2 { 1.0 } else { 3.0 }
             };
             let response = if target.abs() < 0.01 {
                 1. - (-7. * dt).exp()
@@ -151,14 +226,27 @@ impl Flight {
                 (self.pose[0] + vx * dt).clamp(-254., 254.),
                 (self.pose[2] + vz * dt).clamp(-222., 222.),
             );
-            if let Some((d, px, pz, _, half)) = self.nearest_road(nx, nz) {
-                let limit = (half - 0.43).max(0.42);
-                if d > limit && d > 0. {
-                    // Keep wheels in the roadway, allowing gentle movement through junctions.
-                    let ratio = limit / d;
-                    nx = px + (nx - px) * ratio;
-                    nz = pz + (nz - pz) * ratio;
-                    self.car_speed *= 0.78;
+            if self.mode == 1 {
+                if let Some((d, px, pz, _, half)) = self.nearest_road(nx, nz) {
+                    let limit = (half - 0.43).max(0.42);
+                    if d > limit && d > 0. {
+                        // Keep wheels in the roadway, allowing gentle movement through junctions.
+                        let ratio = limit / d;
+                        nx = px + (nx - px) * ratio;
+                        nz = pz + (nz - pz) * ratio;
+                        self.car_speed *= 0.78;
+                    }
+                }
+            } else if self.blocked(nx, nz) {
+                // Slide along walls while preventing travel through mapped houses.
+                if !self.blocked(nx, self.pose[2]) {
+                    nz = self.pose[2];
+                } else if !self.blocked(self.pose[0], nz) {
+                    nx = self.pose[0];
+                } else {
+                    nx = self.pose[0];
+                    nz = self.pose[2];
+                    self.car_speed = 0.;
                 }
             }
             self.pose[0] = nx.clamp(-254., 254.);
@@ -171,7 +259,7 @@ impl Flight {
                 self.pose[3],
                 vx,
                 vz,
-                1.,
+                self.mode as f64,
                 self.car_speed,
                 steering,
             ];
@@ -220,7 +308,7 @@ mod tests {
     fn white_gol_stays_on_ground_and_roads() {
         let mut f = Flight::default();
         f.go(0);
-        f.set_car(true);
+        f.set_mode(1);
         let start = f.step(0.);
         assert_eq!(start[1], CAR_Y);
         assert_eq!(start[6], 1.);
@@ -238,7 +326,7 @@ mod tests {
         let yaw = f.step(0.)[3];
         assert!(f.step(0.05)[3] > yaw);
         f.keys.clear();
-        f.set_car(false);
+        f.set_mode(0);
         assert_eq!(f.step(0.)[6], 0.);
         assert!(f.step(0.)[1] >= 6.);
     }
@@ -247,7 +335,7 @@ mod tests {
         let mut f = Flight::default();
         f.go(0);
         f.keys.insert("w".into());
-        f.set_car(true);
+        f.set_mode(1);
         assert!(f.keys.is_empty());
         for i in 0..PLACES.len() {
             f.go(i);
@@ -255,5 +343,38 @@ mod tests {
             assert_eq!(p[1], CAR_Y);
             assert!(p[0].is_finite() && p[2].is_finite());
         }
+    }
+    #[test]
+    fn horse_explores_off_road_and_lands_when_switching() {
+        let mut f = Flight::default();
+        f.pose = [240., 25., -210., 0.];
+        f.set_mode(2);
+        let start = f.step(0.);
+        assert_eq!(start[6], 2.);
+        assert_eq!(start[1], CAR_Y);
+        assert_eq!(start[0], 240.);
+        f.keys.insert("w".into());
+        for _ in 0..100 {
+            f.step(0.05);
+        }
+        let end = f.step(0.);
+        assert!(end[2] < start[2] - 6.);
+        assert_eq!(end[0], start[0]);
+        assert_eq!(end[1], CAR_Y);
+        f.set_mode(1);
+        let car = f.step(0.);
+        assert_eq!(car[6], 1.);
+        assert!(f.nearest_road(car[0], car[2]).unwrap().0 < 0.01);
+        assert!(f.keys.is_empty());
+    }
+    #[test]
+    fn horse_avoids_buildings_and_can_escape() {
+        let mut f = Flight::default();
+        let b = f.buildings[0];
+        assert!(f.blocked(b.x, b.z));
+        f.pose = [b.x, 30., b.z, 0.];
+        f.set_mode(2);
+        let landed = f.step(0.);
+        assert!(!f.blocked(landed[0], landed[2]));
     }
 }

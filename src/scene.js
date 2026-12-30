@@ -146,6 +146,14 @@ for(let [x,z,u,v,,type] of roads){
  parked.push([px,pz])
 }
 renderModels()
+// Small stylized blades in open grassy lots; deterministic and instanced.
+for(let i=0;i<5500;i++){
+ const x=rand()*490-245,z=rand()*430-215
+ if(sites(x,z)||closestRoad(x,z)[0]<3.2||houseBounds.some(([cx,cz,w,d])=>Math.abs(x-cx)<Math.max(w,d)*.6+.4&&Math.abs(z-cz)<Math.max(w,d)*.6+.4))continue
+ const h=.14+rand()*.20,col=[0x728a39,0x809b44,0x5f873e,0xa3b858][i%4]
+ box(x,h*.5,z,.09,h,.09,col,cone,0,rand()*6.28)
+ box(x+.12,h*.4,z+.08,.075,h*.8,.075,col,cone,.25,rand()*6.28)
+}
 for(let i=0;i<150;i++){let a=rand()*6.28,l=365+rand()*100;box(Math.sin(a)*l,-8,Math.cos(a)*l,160,35+rand()*70,135,0x668250,leaf,0,a)}
 for(let i=0;i<1600;i++){let x=rand()*680-340,z=rand()*680-340;if(Math.abs(x)>255||Math.abs(z)>230)tree(x,z,4)}
 active='Praca'
@@ -333,7 +341,25 @@ carPart(0,.26,-.94,.92,.14,.10,trim)
 carPart(0,.26,.94,.92,.14,.10,trim)
 carPart(0,.39,-.943,.33,.12,.04,trim)
 carPart(0,.38,.985,.26,.1,.03,0xe4e9ec)
-let modeCar=false,wheelSpin=0,carSpeed=0;
+// Quaternius' actual rigged low-poly horse, embedded in the offline HTML.
+const horse=new T.Group;horse.visible=false;scene.add(horse)
+let horseMixer=null,horseActions={},horseCurrent=null
+const horseBytes=Uint8Array.from(atob("__HORSE__"), c=>c.charCodeAt(0))
+new EdealinaGLTFLoader().parse(horseBytes.buffer,'',data=>{
+ const model=data.scene
+ model.rotation.y=Math.PI
+ model.scale.setScalar(.19);model.updateMatrixWorld(true)
+ const bounds=new T.Box3().setFromObject(model,true),center=bounds.getCenter(new T.Vector3())
+ model.position.set(-center.x,-bounds.min.y,-center.z)
+ model.traverse(o=>{if(o.isMesh){o.castShadow=o.receiveShadow=true;o.frustumCulled=false}})
+ horse.add(model);horseMixer=new T.AnimationMixer(model)
+ for(let name of ['Idle','Walk','Gallop']){
+  const clip=T.AnimationClip.findByName(data.animations,name)
+  if(clip)horseActions[name]=horseMixer.clipAction(clip)
+ }
+ horseCurrent=horseActions.Idle;horseCurrent?.play()
+},error=>console.error('Modelo do cavalo:',error))
+let modeGround=false,wheelSpin=0,carSpeed=0;
 let x,y,z,yaw,last=0
 function resize(){let f=(1+pix.value**1.45/105)*Math.max(1,innerWidth/1920);r.setSize(Math.round(innerWidth/f),Math.round(innerHeight/f),false);cam.aspect=innerWidth/innerHeight;cam.updateProjectionMatrix()}
 window.onresize=resize;resize()
@@ -349,7 +375,7 @@ function mini(){
  let best=Infinity,title='Edealina'
  for(let [a,b,u,v,n] of roads){if(!n)continue;let dx=u-a,dz=v-b,k=clamp(((x-a)*dx+(z-b)*dz)/(dx*dx+dz*dz),0,1),d=Math.hypot(x-a-k*dx,z-b-k*dz);if(d<best){best=d;title=n}}
  street.textContent=Math.hypot(x-1.6,z-55)<9.5?'Pit Dog do Zezé · aprox.':Math.hypot(x-6.53,z-61.13)<7?'Coreto · Praça da Igreja':Math.hypot(x-5,z-66)<21?'Praça da Igreja':Math.hypot(x-2.5,z)<13?'Arco · Praça central':best<18?title:'Edealina · GO'
- let c=ctx;c.drawImage(base,0,0);c.save();c.translate(154+x*.55,154+z*.55);c.rotate(-yaw);c.fillStyle='#61ffe4';c.strokeStyle='#0c2434';c.lineWidth=4;c.beginPath();c.moveTo(0,-19);c.lineTo(13,12);c.lineTo(0,7);c.lineTo(-13,12);c.closePath();c.fill();c.stroke();c.restore();alt.textContent=modeCar?Math.round(Math.abs(carSpeed)*14.4)+' km/h':Math.round(y*4)+' m'
+ let c=ctx;c.drawImage(base,0,0);c.save();c.translate(154+x*.55,154+z*.55);c.rotate(-yaw);c.fillStyle='#61ffe4';c.strokeStyle='#0c2434';c.lineWidth=4;c.beginPath();c.moveTo(0,-19);c.lineTo(13,12);c.lineTo(0,7);c.lineTo(-13,12);c.closePath();c.fill();c.stroke();c.restore();alt.textContent=modeGround?Math.round(Math.abs(carSpeed)*14.4)+' km/h':Math.round(y*4)+' m'
 }
 const clamp=(n,l,h)=>Math.min(h,Math.max(n,l))
 window.setLight=time
@@ -359,8 +385,16 @@ function frame(now){
  const state=advance(dt)
  ;[x,y,z,yaw]=state
  const vx=state[4],vz=state[5],s=Math.sin(yaw),c=Math.cos(yaw)
- modeCar=state[6]===1;carSpeed=state[7]||0;drone.visible=!modeCar;gol.visible=modeCar
- if(modeCar){
+ const mode=state[6];modeGround=mode!==0;carSpeed=state[7]||0
+ drone.visible=mode===0;gol.visible=mode===1;horse.visible=mode===2
+ if(mode===2){
+  horse.position.set(x,y,z);horse.rotation.y=yaw
+  const speed=Math.abs(carSpeed),action=horseActions[speed<.13?'Idle':speed<1.7?'Walk':'Gallop']
+  if(action&&action!==horseCurrent){horseCurrent?.fadeOut(.16);action.reset().fadeIn(.16).play();horseCurrent=action}
+  if(horseCurrent){horseCurrent.timeScale=speed<.13?1:clamp(speed/(speed<1.7?1.1:2.3),.45,1.35);horseMixer.update(dt)}
+  const dist=Math.max(3.3,2.55/cam.aspect)
+  cam.position.set(x+s*dist+c*.95,y+1.95,z+c*dist-s*.95);cam.lookAt(x-s*1.1,y+.72,z-c*1.1)
+ }else if(mode===1){
   gol.position.set(x,y,z);gol.rotation.y=yaw
   wheelSpin+=carSpeed*dt/.2
   for(let {pivot,wheel,front} of wheels){pivot.rotation.y=front?(state[8]||0)*.4:0;wheel.rotation.x=-wheelSpin}

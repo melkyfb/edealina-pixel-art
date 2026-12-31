@@ -1,8 +1,7 @@
 mod flight;
 use flight::{Flight, PLACES};
-use gloo_events::{EventListener, EventListenerOptions};
 use wasm_bindgen::prelude::*;
-use web_sys::{Element, HtmlDialogElement, HtmlInputElement, HtmlSelectElement};
+use web_sys::{HtmlDialogElement, HtmlInputElement, HtmlSelectElement};
 use yew::prelude::*;
 
 #[wasm_bindgen]
@@ -13,6 +12,10 @@ extern "C" {
     fn light(i: usize);
     #[wasm_bindgen(js_name=resizeScene)]
     fn resize();
+    #[wasm_bindgen(js_name=installEdealinaHud)]
+    fn install_hud(change: &JsValue, reset_position: &JsValue);
+    #[wasm_bindgen(js_name=resetHudInputs)]
+    fn reset_hud();
 }
 
 #[function_component(App)]
@@ -29,7 +32,6 @@ fn app() -> Html {
         let selected = place.clone();
         let restore_mode = mode.clone();
         use_effect_with((), move |_| {
-            let window = web_sys::window().unwrap();
             f.borrow_mut().go(0);
             if let Some(el) = selected.cast::<HtmlSelectElement>() {
                 el.set_selected_index(0);
@@ -41,6 +43,7 @@ fn app() -> Html {
             let restore_selected = selected.clone();
             let locate =
                 Closure::<dyn FnMut(f64, f64, f64, f64, u8)>::new(move |x, z, y, yaw, m| {
+                    reset_hud();
                     let ok = restore_flight.borrow_mut().restore(x, z, y, yaw, m);
                     restore_mode.set(if ok { m } else { 0 });
                     if let Some(el) = restore_selected.cast::<HtmlSelectElement>() {
@@ -51,61 +54,21 @@ fn app() -> Html {
             let obstacles = Closure::<dyn FnMut(Vec<f64>)>::new(move |rows| {
                 obstacle_flight.borrow_mut().set_obstacles(rows)
             });
+            let input_flight = f.clone();
+            let change = Closure::<dyn FnMut(String)>::new(move |keys: String| {
+                input_flight.borrow_mut().keys = keys.split('|').filter(|key| !key.is_empty()).map(str::to_owned).collect();
+            });
+            let reset_flight = f.clone();
+            let reset_selected = selected.clone();
+            let reset_position = Closure::<dyn FnMut()>::new(move || {
+                if let Some(el) = reset_selected.cast::<HtmlSelectElement>() {
+                    el.set_selected_index(0);
+                }
+                reset_flight.borrow_mut().go(0);
+            });
+            install_hud(change.as_ref(), reset_position.as_ref());
             start_scene(tick.as_ref(), locate.as_ref(), obstacles.as_ref());
-            let down = f.clone();
-            let press = EventListener::new_with_options(
-                &window,
-                "keydown",
-                EventListenerOptions::enable_prevent_default(),
-                move |ev| {
-                    let e = ev.unchecked_ref::<KeyboardEvent>();
-                    if e.ctrl_key() || e.alt_key() || e.meta_key() {
-                        return;
-                    }
-                    let key = e.key().to_lowercase();
-                    if key.starts_with("arrow")
-                        && matches!(
-                            e.target()
-                                .and_then(|t| t.dyn_into::<Element>().ok())
-                                .map(|el| el.tag_name())
-                                .as_deref(),
-                            Some("INPUT" | "SELECT")
-                        )
-                    {
-                        return;
-                    }
-                    if matches!(
-                        key.as_str(),
-                        "arrowup" | "arrowdown" | "arrowleft" | "arrowright" | " "
-                    ) {
-                        e.prevent_default();
-                    }
-                    if key == "r" {
-                        selected
-                            .cast::<HtmlSelectElement>()
-                            .unwrap()
-                            .set_selected_index(0);
-                        down.borrow_mut().go(0);
-                    } else {
-                        down.borrow_mut().keys.insert(key);
-                    }
-                },
-            );
-            let up = f.clone();
-            let release = EventListener::new_with_options(
-                &window,
-                "keyup",
-                EventListenerOptions::enable_prevent_default(),
-                move |ev| {
-                    let e = ev.unchecked_ref::<KeyboardEvent>();
-                    if e.key() == " " && up.borrow().keys.contains(" ") {
-                        e.prevent_default();
-                    }
-                    up.borrow_mut().keys.remove(&e.key().to_lowercase());
-                },
-            );
-            let blur = EventListener::new(&window, "blur", move |_| f.borrow_mut().keys.clear());
-            move || drop((press, release, blur, tick, locate, obstacles))
+            move || drop((change, reset_position, tick, locate, obstacles))
         });
     }
     let switch_mode = {
@@ -115,6 +78,7 @@ fn app() -> Html {
             let select = e.target_unchecked_into::<HtmlSelectElement>();
             let i = select.selected_index();
             if (0..=4).contains(&i) {
+                reset_hud();
                 f.borrow_mut().set_mode(i as u8);
                 state.set(i as u8);
             }
@@ -128,6 +92,7 @@ fn app() -> Html {
             let select = e.target_unchecked_into::<HtmlSelectElement>();
             let i = select.selected_index() as usize;
             if i < PLACES.len() {
+                reset_hud();
                 f.borrow_mut().go(i);
             }
             let _ = select.blur();
@@ -141,23 +106,14 @@ fn app() -> Html {
         })
     };
     let pad = |key: &'static str, label: &'static str| {
-        let f = flight.clone();
-        let g = f.clone();
-        let down = Callback::from(move |e: PointerEvent| {
-            let el = e.current_target().unwrap().unchecked_into::<Element>();
-            let _ = el.set_pointer_capture(e.pointer_id());
-            f.borrow_mut().keys.insert(key.into());
-        });
-        let up = Callback::from(move |_: PointerEvent| {
-            g.borrow_mut().keys.remove(key);
-        });
-        html! {<button data-k={key} aria-label={if key==" " {"Pular"} else {key}} onpointerdown={down} onlostpointercapture={up.clone()} onpointerup={up.clone()} onpointercancel={up}>{label}</button>}
+        html! {<button data-k={key} aria-pressed="false" aria-label={if key==" " {"Pular"} else {key}}>{label}</button>}
     };
     let modal = |open: bool| {
         let d = dialog.clone();
         Callback::from(move |_: MouseEvent| {
             let el = d.cast::<HtmlDialogElement>().unwrap();
             if open {
+                reset_hud();
                 let _ = el.show_modal();
             } else {
                 el.close();
@@ -174,7 +130,7 @@ fn app() -> Html {
     <div id="street"/><a id="credit" href="https://www.openstreetmap.org/copyright" target="_blank">{"© OpenStreetMap contributors · ODbL"}</a><a id="building-credit" href="https://github.com/microsoft/GlobalMLBuildingFootprints" target="_blank">{"Edificações: Microsoft · CDLA 2.0"}</a>
     <nav>{for [("☀","Dia"),("◒","Pôr do sol"),("☾","Noite")].into_iter().enumerate().map(|(i,(icon,name))|{
     let p=period.clone();
-    html!{<button aria-label={name} class={classes!((*period==i).then_some("on"))} onclick={Callback::from(move |_|{p.set(i);light(i);})}>{icon}<span>{format!(" {name}")}</span></button>}
+    html!{<button aria-label={name} class={classes!((*period==i).then_some("on"))} onclick={Callback::from(move |_|{reset_hud();p.set(i);light(i);})}>{icon}<span>{format!(" {name}")}</span></button>}
     })}</nav>
     <aside><canvas id="map" width="308" height="308"/><div>{if grounded {"VEL "} else {"ALT "}}<b id="alt"/></div></aside>
     <section>{"Pixel art"}<b id="val">{format!("{}%",*pixel)}</b><input aria-label="Pixel art" id="pix" type="range" value={(*pixel).clone()} oninput={filter}/></section>

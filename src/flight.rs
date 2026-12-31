@@ -958,6 +958,13 @@ impl Flight {
             (-a * c - b * s) * 24.,
         ];
         for (i, v) in target.into_iter().enumerate() {
+            if i == 1 {
+                // The altitude command stops immediately on release or reversal,
+                // while preserving its previous acceleration under a held command.
+                if v == 0. || self.speed[i] * v < 0. {
+                    self.speed[i] = 0.;
+                }
+            }
             self.speed[i] += (v - self.speed[i]) * f;
         }
         let from = [self.pose[0], self.pose[1], self.pose[2]];
@@ -1269,6 +1276,50 @@ mod tests {
         assert!(!f.blocked(p[0], p[2]));
         assert!(!f.restore(1e9, 0., 7., 0., 0));
         assert_eq!(f.step(0.)[..4], PLACES[0].1);
+    }
+    #[test]
+    fn car_can_reverse_away_from_parked_vehicle_and_stop_after_release() {
+        let mut f = Flight::default();
+        f.buildings.clear();
+        f.roads = vec![Road { x: 0., z: -30., u: 0., v: 30., width: 4.4 }];
+        assert!(f.restore(0., 0., CAR_Y, 0., 1));
+        f.set_obstacles(vec![0., -4., 0.95, 1.9, 0., 0., 1.3]);
+        f.keys.insert("w".into());
+        for _ in 0..100 { f.step(0.05); }
+        let blocked = f.step(0.)[2];
+        assert!(blocked < -0.5 && blocked > -4.0);
+        f.keys.clear();
+        f.keys.insert("s".into());
+        for _ in 0..40 { f.step(0.05); }
+        let reversed = f.step(0.)[2];
+        assert!(reversed > blocked + 2.);
+        f.keys.clear();
+        for _ in 0..100 { f.step(0.05); }
+        assert!(f.step(0.)[7].abs() < 0.001);
+    }
+    #[test]
+    fn drone_vertical_release_and_opposite_stop_previous_velocity() {
+        let mut f = Flight::default();
+        f.restore(0., 0., 70., 0., 0);
+        f.keys.insert("arrowup".into());
+        for _ in 0..20 { f.step(0.05); }
+        let y = f.step(0.)[1];
+        f.keys.clear();
+        assert_eq!(f.step(0.05)[1], y, "released ascent must stop immediately");
+        f.keys.insert("arrowdown".into());
+        for _ in 0..20 { f.step(0.05); }
+        let y = f.step(0.)[1];
+        f.keys.clear();
+        f.keys.insert("arrowup".into());
+        assert!(f.step(0.05)[1] > y, "opposing climb must not keep falling");
+        for _ in 0..20 { f.step(0.05); }
+        let y = f.step(0.)[1];
+        f.keys.clear();
+        f.keys.insert("arrowdown".into());
+        assert!(f.step(0.05)[1] < y, "opposing descent must not keep climbing");
+        let y = f.step(0.)[1];
+        f.keys.clear();
+        assert_eq!(f.step(0.05)[1],y,"released descent must stop immediately");
     }
     #[test]
     fn inertia_and_reset() {

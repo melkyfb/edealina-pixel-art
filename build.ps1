@@ -20,7 +20,7 @@ try {
 <meta name="viewport" content="width=device-width,initial-scale=1">
 $(Read-SourceText 'src/pwa-head.html')<title>Edealina</title><style>$(Read-SourceText 'src/style.css')</style></head>
 <body><script>$(Read-SourceText 'three.min.js')
-</script><script>$(Read-SourceText 'assets/gltf-loader.js')</script><script>$life</script><script>$(Read-SourceText 'src/weather.js')</script><script>$(Read-SourceText 'src/camera.js')</script><script>$(Read-SourceText 'src/location.js')</script><script>$(Read-SourceText 'src/pets.js')</script><script>$multiplayer</script><script>$scene</script>
+</script><script>$(Read-SourceText 'assets/gltf-loader.js')</script><script>$life</script><script>$(Read-SourceText 'src/weather.js')</script><script>$(Read-SourceText 'src/camera.js')</script><script>$(Read-SourceText 'src/hud.js')</script><script>$(Read-SourceText 'src/location.js')</script><script>$(Read-SourceText 'src/pets.js')</script><script>$multiplayer</script><script>$scene</script>
 <script>$(Read-SourceText 'target/web/edealina.js')
 </script><script>
 wasm_bindgen({module_or_path:Uint8Array.from(atob('$wasm'), c=>c.charCodeAt(0))})

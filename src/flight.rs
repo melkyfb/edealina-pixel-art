@@ -198,6 +198,43 @@ impl Flight {
             _ => {}
         }
     }
+    /// Restore only bounded game state; never restore old inputs or velocities.
+    pub fn restore(&mut self, x: f64, z: f64, y: f64, yaw: f64, mode: u8) -> bool {
+        if ![x, z, y, yaw].iter().all(|n| n.is_finite())
+            || x.abs() > 254.
+            || z.abs() > 222.
+            || !(0. ..=125.).contains(&y)
+            || mode > 2
+        {
+            self.mode = 0;
+            self.go(0);
+            return false;
+        }
+        self.mode = mode;
+        self.pose = [x, y, z, yaw];
+        self.jump_time = 0.;
+        self.jump_pressed = false;
+        self.speed = [0.; 4];
+        self.car_speed = 0.;
+        self.keys.clear();
+        match mode {
+            1 => {
+                self.pose[1] = CAR_Y;
+                if self
+                    .nearest_road(x, z)
+                    .is_none_or(|(d, _, _, _, h)| d > (h - 0.43).max(0.42) + 0.0001)
+                {
+                    self.place_car();
+                }
+            }
+            2 => self.place_horse(),
+            _ => {
+                let distance = (x - 1.).hypot(z - 71.);
+                self.pose[1] = y.clamp((16. - distance).clamp(6., 12.), 125.);
+            }
+        }
+        true
+    }
     pub fn step(&mut self, dt: f64) -> Vec<f64> {
         let dt = dt.clamp(0., 0.06);
         let k = |s: &str| if self.keys.contains(s) { 1.0_f64 } else { 0. };
@@ -311,6 +348,25 @@ impl Flight {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn restoring_progress_resets_motion_and_selects_safe_mode() {
+        let mut f = Flight::default();
+        f.keys.insert("w".into());
+        assert!(f.restore(80., -50., 30., 0.7, 0));
+        assert_eq!(f.step(0.)[..4], [80., 30., -50., 0.7]);
+        assert!(f.keys.is_empty());
+        assert!(f.restore(1., 10., 0.105, 0.7, 1));
+        let p = f.step(0.);
+        assert_eq!(p[1], CAR_Y);
+        assert_eq!(p[6], 1.);
+        assert!(f.nearest_road(p[0], p[2]).unwrap().0 <= 1.1);
+        assert!(f.restore(95., 100., 0.105, 0.7, 2));
+        let p = f.step(0.);
+        assert_eq!(p[6], 2.);
+        assert!(!f.blocked(p[0], p[2]));
+        assert!(!f.restore(1e9, 0., 7., 0., 0));
+        assert_eq!(f.step(0.)[..4], PLACES[0].1);
+    }
     #[test]
     fn inertia_and_reset() {
         let mut f = Flight::default();

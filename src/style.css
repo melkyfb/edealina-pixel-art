@@ -8,3 +8,5 @@
 #building-credit{position:fixed;bottom:2px;right:15px;color:#fff;background:#13233199;font:10px Arial}
 @media(pointer:coarse),(max-width:990px){#vehicle{top:92px;left:10px;padding:8px;max-width:176px;font-size:10px}#building-credit{font-size:8px;right:8px}#credit{font-size:8px;left:8px}}
 @media(max-height:520px){#vehicle{left:118px;top:99px}#building-credit{bottom:2px}}
+
+#city-sound{position:fixed;right:24px;bottom:116px;background:#122534ed;border:1px solid #ffffff45;padding:8px 12px;z-index:3;font-size:12px;box-shadow:0 4px 10px #10243555}@media(pointer:coarse),(max-width:990px){#city-sound{right:12px;bottom:210px;padding:5px 8px;font-size:11px}}

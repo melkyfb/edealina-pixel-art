@@ -59,3 +59,10 @@ O mapa inclui 2.056 contornos de edifícios detectados por imagens aéreas, dent
 - Todos sob [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/). Os GLBs originais estão em assets/; o JSON contém geometria convertida para renderização instanciada e offline. Casas retangulares selecionadas recebem modelos ajustados à dimensão/orientação do contorno aberto; demais contornos usam paredes poligonais próprias. O Gol jogável é uma criação procedural inspirada no hatch brasileiro, não um modelo oficial Volkswagen.
 
 Para compilar no Linux: instale o target Rust e o wasm-bindgen 0.2.105 indicados acima e rode `python3 build.py` (opcional `--bindgen /caminho/wasm-bindgen`).
+
+## Cidade viva e clima
+- Carros NPC circulam pelas vias mapeadas, param diante do jogador e buzinam se o caminho continuar bloqueado; pedestres caminham e cumprimentam quando o jogador está perto. Cães, gatos e pássaros animados caminham/voam nas áreas livres. Cores, animais e personagens são representações low poly fictícias.
+- Sons originais de buzina sintetizados via Web Audio; três saudações offline em português são voz sintetizada eSpeak NG. Botão **Sons** para silenciar. Som inicia só depois de interação.
+- **Auto** usa o fuso de Edealina (America/Sao_Paulo), e o clima automático consulta a previsão modelada do [Open-Meteo](https://open-meteo.com/) nas coordenadas fixas da cidade. Sem conexão ou API indisponível, o horário permanece local e os efeitos manuais funcionam. Selecione dia, amanhecer, pôr do sol, noite, sol, nublado, chuva, neblina, neve, vento e poeira. A neve manual é uma simulação divertida, não uma previsão.
+- Botão **Minha localização** usa a geolocalização do navegador só se autorizada, convertida para o mapa por projeção aproximada; fora da área jogável volta à praça central. Coordenadas do GPS não são transmitidas. Progresso versionado (posição virtual, lat/lon correspondentes, altitude, direção e modo) e preferências de clima/sons ficam no armazenamento local deste navegador; não existe conta ou sincronização entre dispositivos.
+- Testes JS de simulação e preferências: `node --test src/*.test.cjs`.

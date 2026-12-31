@@ -1,4 +1,4 @@
-function startScene(advance){
+function startScene(advance, locate){
 const [view,map,street,alt,pix,help]=['view','map','street','alt','pix','help'].map(id=>document.getElementById(id))
 
 const lowpoly=__MODELS__,modelPlacements=new Map;
@@ -283,16 +283,17 @@ const sun=new T.DirectionalLight,ambient=new T.HemisphereLight(0xffeeef,0xe4bdb1
 scene.add(sun,ambient);lit.flatShading=true;r.shadowMap.enabled=true;r.shadowMap.autoUpdate=false;sun.castShadow=true
 Object.assign(sun.shadow.camera,{left:-300,right:300,top:300,bottom:-300,far:900});sun.shadow.camera.updateProjectionMatrix();sun.shadow.mapSize.set(2048,2048);sun.shadow.bias=-.00035
 scene.fog=new T.FogExp2(0xffbf98,.005)
-let sky=new T.Mesh(new T.SphereGeometry(425,32,24),new T.ShaderMaterial({side:T.BackSide,uniforms:{topC:{value:new T.Color},low:{value:scene.fog.color}},vertexShader:'varying vec3 p;void main(){p=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',fragmentShader:`varying vec3 p;uniform vec3 topC,low;void main(){vec3 v=normalize(p);float d=distance(v,normalize(vec3(-.29,.13,-1.)));gl_FragColor=vec4(mix(low,topC,smoothstep(-.04,.52,v.y))+vec3(1.,.76,.37)*(1.-smoothstep(.068,.07,d)+.34*exp(-7.*d)),1.);
+let sky=new T.Mesh(new T.SphereGeometry(425,32,24),new T.ShaderMaterial({side:T.BackSide,uniforms:{topC:{value:new T.Color},low:{value:scene.fog.color},sunAmt:{value:1},sunDir:{value:new T.Vector3(-.29,.13,-1)}},vertexShader:'varying vec3 p;void main(){p=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',fragmentShader:`varying vec3 p;uniform vec3 topC,low,sunDir;uniform float sunAmt;void main(){vec3 v=normalize(p);float d=distance(v,normalize(sunDir));gl_FragColor=vec4(mix(low,topC,smoothstep(-.04,.52,v.y))+vec3(1.,.76,.37)*sunAmt*(1.-smoothstep(.068,.07,d)+.34*exp(-7.*d)),1.);
 #include <colorspace_fragment>
 }`}))
 scene.add(sky);let lamp=new T.PointLight(0xffb044,0,23);lamp.position.set(0,6,5);scene.add(lamp)
-function time(i){lamp.intensity=[0,35,200][i];
+function time(i){sky.material.uniforms.sunAmt.value=i===2?.14:1;sky.material.uniforms.sunDir.value.set(i===3?.29:-.29,i===0?.40:.13,-1);lamp.intensity=[0,35,135,20][i];
  
- sky.material.uniforms.topC.value.set([0x429bea,0x916bad,0x071336][i]);scene.fog.color.set([0xc9f4ff,0xffb282,0x243668][i])
- sun.position.set(-275,[440,210,315][i],-230);sun.color.set([0xfff6d8,0xffb469,0x839bff][i]);sun.intensity=[2,2.8,1.15][i];ambient.intensity=[1.75,1.57,.84][i];ambient.color.set([0xffffff,0xffe3e1,0xb7caff][i]);glow.color.set([0x557487,0xffce88,0xffbf52][i]);r.shadowMap.needsUpdate=true
+ sky.material.uniforms.topC.value.set([0x429bea,0x916bad,0x071336,0x91b4dc][i]);scene.fog.color.set([0xc9f4ff,0xffb282,0x243668,0xf9c6bd][i])
+ sun.position.set(i===3?275:-275,[440,210,315,95][i],-230);sun.color.set([0xfff6d8,0xffb469,0x839bff,0xffc894][i]);sun.intensity=[2,2.8,1.15,1.8][i];ambient.intensity=[1.75,1.57,.84,1.2][i];ambient.color.set([0xffffff,0xffe3e1,0xb7caff,0xf2d7ef][i]);glow.color.set([0x557487,0xffce88,0xffbf52,0xffdda9][i]);r.shadowMap.needsUpdate=true
 }
 time(1)
+const weather=createEdealinaWeather({T,scene,cam,renderer:r,setLight:time,sky,sun,ambient});
 let drone=new T.Group,props=[]
 scene.add(drone)
 function part(x,y,z,w,h,d,c,g=cube){
@@ -359,6 +360,8 @@ new EdealinaGLTFLoader().parse(horseBytes.buffer,'',data=>{
  }
  horseCurrent=horseActions.Idle;horseCurrent?.play()
 },error=>console.error('Modelo do cavalo:',error))
+const cityLife=createCityLife({T,scene,cam,roads,lowpoly,houseBounds,closestRoad,protectedSites});
+const playerProgress=installEdealinaLocation(locate);
 let modeGround=false,wheelSpin=0,carSpeed=0;
 let x,y,z,yaw,last=0
 function resize(){let f=(1+pix.value**1.45/105)*Math.max(1,innerWidth/1920);r.setSize(Math.round(innerWidth/f),Math.round(innerHeight/f),false);cam.aspect=innerWidth/innerHeight;cam.updateProjectionMatrix()}
@@ -378,11 +381,11 @@ function mini(){
  let c=ctx;c.drawImage(base,0,0);c.save();c.translate(154+x*.55,154+z*.55);c.rotate(-yaw);c.fillStyle='#61ffe4';c.strokeStyle='#0c2434';c.lineWidth=4;c.beginPath();c.moveTo(0,-19);c.lineTo(13,12);c.lineTo(0,7);c.lineTo(-13,12);c.closePath();c.fill();c.stroke();c.restore();alt.textContent=modeGround?Math.round(Math.abs(carSpeed)*14.4)+' km/h':Math.round(y*4)+' m'
 }
 const clamp=(n,l,h)=>Math.min(h,Math.max(n,l))
-window.setLight=time
+window.setLight=(i)=>weather.setManualTime(i)
 window.resizeScene=resize
 function frame(now){
  const dt=help.open?0:Math.min(.06,(now-last)/1000);last=now
- const state=advance(dt)
+ const state=advance(dt);playerProgress.update(state,now)
  ;[x,y,z,yaw]=state
  const vx=state[4],vz=state[5],s=Math.sin(yaw),c=Math.cos(yaw)
  const mode=state[6];modeGround=mode!==0;carSpeed=state[7]||0
@@ -405,6 +408,7 @@ function frame(now){
   cam.position.set(x+s*dist,y+dist*.69,z+c*dist);cam.rotation.set(-.367-Math.max(0,y-25)*.004,yaw,0,'YXZ')
  }
  sky.position.copy(cam.position)
+ cityLife.update(dt,now,{x,y,z,mode});weather.update(dt,now);
  mini();r.render(scene,cam);requestAnimationFrame(frame)
 }
 requestAnimationFrame(frame)

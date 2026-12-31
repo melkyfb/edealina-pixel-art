@@ -8,7 +8,7 @@ use yew::prelude::*;
 #[wasm_bindgen]
 extern "C" {
     #[wasm_bindgen(js_name=startScene)]
-    fn start_scene(tick: &JsValue);
+    fn start_scene(tick: &JsValue, locate: &JsValue);
     #[wasm_bindgen(js_name=setLight)]
     fn light(i: usize);
     #[wasm_bindgen(js_name=resizeScene)]
@@ -27,6 +27,7 @@ fn app() -> Html {
     {
         let f = flight.clone();
         let selected = place.clone();
+        let restore_mode = mode.clone();
         use_effect_with((), move |_| {
             let window = web_sys::window().unwrap();
             f.borrow_mut().go(0);
@@ -36,7 +37,17 @@ fn app() -> Html {
             let sim = f.clone();
             let tick =
                 Closure::<dyn FnMut(f64) -> Vec<f64>>::new(move |dt| sim.borrow_mut().step(dt));
-            start_scene(tick.as_ref());
+            let restore_flight = f.clone();
+            let restore_selected = selected.clone();
+            let locate =
+                Closure::<dyn FnMut(f64, f64, f64, f64, u8)>::new(move |x, z, y, yaw, m| {
+                    let ok = restore_flight.borrow_mut().restore(x, z, y, yaw, m);
+                    restore_mode.set(if ok { m } else { 0 });
+                    if let Some(el) = restore_selected.cast::<HtmlSelectElement>() {
+                        el.set_selected_index(if ok { PLACES.len() as i32 } else { 0 });
+                    }
+                });
+            start_scene(tick.as_ref(), locate.as_ref());
             let down = f.clone();
             let press = EventListener::new_with_options(
                 &window,
@@ -90,7 +101,7 @@ fn app() -> Html {
                 },
             );
             let blur = EventListener::new(&window, "blur", move |_| f.borrow_mut().keys.clear());
-            move || drop((press, release, blur, tick))
+            move || drop((press, release, blur, tick, locate))
         });
     }
     let switch_mode = {
@@ -116,7 +127,9 @@ fn app() -> Html {
         Callback::from(move |e: Event| {
             let select = e.target_unchecked_into::<HtmlSelectElement>();
             let i = select.selected_index() as usize;
-            f.borrow_mut().go(i);
+            if i < PLACES.len() {
+                f.borrow_mut().go(i);
+            }
             let _ = select.blur();
         })
     };
@@ -155,7 +168,7 @@ fn app() -> Html {
     <canvas id="view"/>
     <header><img width="42" alt="" src={concat!("data:image/svg+xml,",include_str!("icon.svg")).replace("#","%23")}/><div>{"Edealina"}<small>{"GOIÁS · BRASIL"}</small></div></header>
     <button id="vehicle" aria-label="Alternar veículo" aria-pressed={grounded.to_string()} onclick={switch_mode}>{match *mode { 1 => "🚗 Gol branco · Trocar para cavalo", 2 => "🐴 Cavalo · Trocar para drone", _ => "🚁 Drone · Trocar para Gol branco" }}</button>
-    <select id="dest" ref={place} aria-label="Ir para" onchange={jump}>{for PLACES.iter().map(|(name,_)|html!{<option>{*name}</option>})}</select>
+    <select id="dest" ref={place} aria-label="Ir para" onchange={jump}>{for PLACES.iter().map(|(name,_)|html!{<option>{*name}</option>})}<option disabled=true>{"Localização atual"}</option></select>
     <div id="street"/><a id="credit" href="https://www.openstreetmap.org/copyright" target="_blank">{"© OpenStreetMap contributors · ODbL"}</a><a id="building-credit" href="https://github.com/microsoft/GlobalMLBuildingFootprints" target="_blank">{"Edificações: Microsoft · CDLA 2.0"}</a>
     <nav>{for [("☀","Dia"),("◒","Pôr do sol"),("☾","Noite")].into_iter().enumerate().map(|(i,(icon,name))|{
     let p=period.clone();

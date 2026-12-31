@@ -11,13 +11,15 @@ try {
     }
     $wasm=[Convert]::ToBase64String([IO.File]::ReadAllBytes((Join-Path $PSScriptRoot 'target/web/edealina_bg.wasm')))
     $horse=[Convert]::ToBase64String([IO.File]::ReadAllBytes((Join-Path $PSScriptRoot 'assets/quaternius-horse.glb')))
+    $voices=ConvertTo-Json -Compress -InputObject @(0,1,2 | ForEach-Object {[Convert]::ToBase64String([IO.File]::ReadAllBytes((Join-Path $PSScriptRoot ('assets/voices/greeting-'+$_+'.wav'))))})
+    $life=(Read-SourceText 'src/life.js').Replace('__GREETINGS__',$voices)
     $scene=(Read-SourceText 'src/scene.js').Replace('__HORSE__',$horse).Replace('__MAPA__',(Read-SourceText 'mapa.json')).Replace('__MODELS__',(Read-SourceText 'assets/lowpoly-models.json'))
     $html=@"
 <!doctype html><html lang="pt-BR"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Edealina</title><style>$(Read-SourceText 'src/style.css')</style></head>
 <body><script>$(Read-SourceText 'three.min.js')
-</script><script>$(Read-SourceText 'assets/gltf-loader.js')</script><script>$scene</script>
+</script><script>$(Read-SourceText 'assets/gltf-loader.js')</script><script>$life</script><script>$(Read-SourceText 'src/weather.js')</script><script>$(Read-SourceText 'src/location.js')</script><script>$scene</script>
 <script>$(Read-SourceText 'target/web/edealina.js')
 </script><script>
 wasm_bindgen({module_or_path:Uint8Array.from(atob('$wasm'), c=>c.charCodeAt(0))})

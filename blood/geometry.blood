@@ -1,8 +1,7 @@
 namespace edealina.game;
 
 // Packed rings: point-count, x/z pairs, repeated. First exterior, rest holes.
-@export("polygon_solid")
-pub fn polygon_solid(rings: [f64], x: f64, z: f64) -> u32 {
+priv fn solid_impl(rings: [f64], x: f64, z: f64) -> u32 {
     let offset: u64 = 0
     let is_outer = true
     let solid = false
@@ -28,8 +27,7 @@ pub fn polygon_solid(rings: [f64], x: f64, z: f64) -> u32 {
     if solid { 1u32 } else { 0u32 }
 }
 
-@export("polygon_contact")
-pub fn polygon_contact(mut result: [f64], rings: [f64], x: f64, z: f64, radius: f64) -> u32 {
+priv fn contact_impl(mut result: [f64], rings: [f64], x: f64, z: f64, radius: f64) -> u32 {
     if result.len() != 3 { return 0u32 }
     let offset: u64 = 0
     let found = false
@@ -62,5 +60,10 @@ pub fn polygon_contact(mut result: [f64], rings: [f64], x: f64, z: f64, radius: 
         }
         offset += n * 2
     }
-    if found && (polygon_solid(rings, x, z) != 0u32 || best < radius * radius - 0.0000000001) { 1u32 } else { 0u32 }
+    if found && (solid_impl(rings, x, z) != 0u32 || best < radius * radius - 0.0000000001) { 1u32 } else { 0u32 }
 }
+
+@export("polygon_solid")
+pub fn polygon_solid(rings:[f64],x:f64,z:f64)->u32 {solid_impl(rings,x,z)}
+@export("polygon_contact")
+pub fn polygon_contact(mut result:[f64],rings:[f64],x:f64,z:f64,radius:f64)->u32 {contact_impl(mut result,rings,x,z,radius)}

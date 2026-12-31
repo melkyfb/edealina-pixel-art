@@ -104,3 +104,35 @@ test('production drone rules preserve release, reversal, bounds and horizontal i
   b=Array.from(w.experimentalDroneStep(b,dt,turn,forward,side,vertical));compare(a,b);
  }
 });
+test('Blood world handles roads, solid roofs, vertical barriers, sliding and dynamic escape',()=>{
+ const w=make(),rect=(x,z,u,v,top,roof=0)=>[9,x,z,u,v,.1,top,roof,(x+u)/2,(z+v)/2,v-z,0,top-.3,.3,4,x,z,u,z,u,v,x,v];
+ assert.equal(w.bloodWorldSetup([...rect(0,0,2,2,1.5,1)],[-10,0,10,0,3]),true);
+ assert.equal(w.bloodWorldDynamic([]),true);
+ compare(Array.from(w.bloodWorldQuery(0,[1,1])),[1.531]);
+ let road=Array.from(w.bloodWorldQuery(1,[3,4]));compare(road,[1,4,3,0,-Math.PI/2,1.5]);
+ assert.equal(w.bloodWorldQuery(2,[2,0,1,.105,0,0,0,0,0])[0],1);
+ assert.equal(w.bloodWorldQuery(2,[2,0,1,2,0,0,0,0,0])[0],0);
+ let swept=w.bloodWorldQuery(5,[2,-1,1,1,1,.105,.105]);
+ assert.ok(swept[0]<-.15 && swept[0]>-.18);
+ let slide=w.bloodWorldQuery(5,[2,-.17,.5,.1,1.3,.105,.105]);assert.ok(slide[0]<-.15&&slide[1]>1.2);
+ let airborne=w.bloodWorldQuery(6,[-2,2.1,1,3,2.1,1]);compare(Array.from(airborne),[3,2.1,1]);
+ assert.equal(w.bloodWorldDynamic(rect(4,4,5,5,1)),true);
+ assert.equal(w.bloodWorldQuery(3,[2,4.5,4.5,.105,0,0,0,0,0])[0],1);
+ assert.equal(w.bloodWorldQuery(3,[2,4.8,4.5,.105,1,4.5,.105,4.5,0])[0],0);
+ assert.equal(w.bloodWorldDynamic([]),true);
+ assert.equal(w.bloodWorldQuery(3,[2,4.5,4.5,.105,0,0,0,0,0])[0],0);
+});
+test('compiled Blood world matches native Rust on 7200 real-map reference queries',()=>{
+ const data=JSON.parse(fs.readFileSync(path.join(__dirname,'out/world-fixtures.json'),'utf8')),w=make();
+ assert.equal(w.bloodWorldSetup(data.world,data.roads),true);
+ assert.equal(w.bloodWorldDynamic(data.dynamic),true);
+ for(const [op,args,ref] of data.cases){
+  const got=Array.from(w.bloodWorldQuery(op,args)).slice(0,ref.length);
+  try{compare(got,ref)}catch(e){
+   // Angles at exactly +/-PI describe the same road direction.
+   if(op===1&&ref.length===6&&got.length===6&&Math.abs(Math.abs(got[4]-ref[4])-2*Math.PI)<1e-8){got[4]=ref[4];compare(got,ref)}
+   else throw Error('op '+op+' args '+JSON.stringify(args)+': '+e.message);
+  }
+ }
+ assert.equal(w.edealinaBlood.diagnostics().engine,'blood');
+});

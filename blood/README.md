@@ -1,12 +1,13 @@
-# Edealina — Blood-first, fase 1
+# Edealina — Blood-first, fase 2
 
-Blood 0.0.28 é a primeira implementação das regras determinísticas aqui documentadas. O compilador é pré-alfa; preserve os testes e o fallback enquanto a integração amadurece. O mesmo módulo freestanding WASM, sem imports, é embarcado pelo build no PWA e no backend Node. A versão da aplicação continua compatível com a existente, sem mudança no armazenamento local, protocolo multiplayer, Cloudflare ou Redis.
+Blood 0.0.28 é a implementação principal das regras determinísticas aqui documentadas. O compilador é pré-alfa; preserve os testes e o fallback enquanto a integração amadurece. O mesmo módulo freestanding WASM, sem imports, é embarcado pelo build no PWA e no backend Node. A versão da aplicação continua compatível com a existente, sem mudança no armazenamento local, protocolo multiplayer, Cloudflare ou Redis.
 
 | Arquivo | Responsabilidade |
 |---|---|
 | drone.blood | Cinemática do drone, limites e parada vertical |
 | rules.blood | Cinemática terrestre dos quatro modos, salto, gato, clima, período, grupos de comandos, projeção GPS, câmera e campo de visão do trânsito |
 | geometry.blood | Teste poligonal exterior/furos, distância à parede e tangente de contato |
+| world.blood | Projeção rodoviária, altura de telhados, colisões estáticas/dinâmicas e sweep terrestre/aéreo |
 | root.blood | Exportações ABI da aplicação |
 | rules_tests.blood / drone_tests.blood | Testes Blood |
 | verify.cjs | Paridade numérica da ABI real em milhares de casos e fallback |
@@ -30,6 +31,6 @@ bash blood/build.sh --bindgen /caminho/wasm-bindgen
 
 ## Limites de migração
 
-Esta é a primeira etapa em produção, **não uma reescrita 100% Blood**. Foi testada a preservação do comportamento, incluindo a HUD móvel (viewport emulado). Three.js, WebGL/shaders, animações/modelos, DOM/Yew, PWA/service worker, APIs browser, persistência, gestão da malha viária, resolução/sweep e estado dos atores/colisões, rede e orquestração de sessão ainda permanecem nos hosts existentes. O backend usa a mesma regra numérica de posição virtual Blood com validação de segurança Node mantida. Hash/HMAC, aleatoriedade segura, CAS, isolamento/sessões, limites, CORS e filtragem de apelidos permanecem inalterados. Não substitua por criptografia Blood não auditada.
+Esta é a segunda etapa da migração, **não uma reescrita 100% Blood**. Foi testada a preservação do comportamento, incluindo a HUD móvel (viewport emulado). Three.js, WebGL/shaders, animações/modelos, DOM/Yew, PWA/service worker, APIs browser, persistência, grafo de trânsito e estado dos atores, orquestração da máquina Flight, rede e orquestração de sessão ainda permanecem nos hosts existentes. O backend usa a mesma regra numérica de posição virtual Blood com validação de segurança Node mantida. Hash/HMAC, aleatoriedade segura, CAS, isolamento/sessões, limites, CORS e filtragem de apelidos permanecem inalterados. Não substitua por criptografia Blood não auditada.
 
-A migração seguinte deve portar em isolamento a máquina de estado Flight e o grafo de cidade, em seguida UI e backend de sessão mantendo os adaptadores do navegador/Node e Three.js. A substituição do renderer exige outro projeto de engine, não um ganho automático da linguagem. A regressão tem precedência sobre percentual de código migrado.
+O motor de colisões e projeção rodoviária agora usa buffers de mundo estático/dinâmico, com 7.200 consultas determinísticas do mapa real verificadas contra o Rust. A migração seguinte deve portar em isolamento a máquina de estado Flight e o grafo de cidade, em seguida UI e backend de sessão mantendo os adaptadores do navegador/Node e Three.js. A substituição do renderer exige outro projeto de engine, não um ganho automático da linguagem. A regressão tem precedência sobre percentual de código migrado.

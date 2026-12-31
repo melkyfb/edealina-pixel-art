@@ -64,6 +64,14 @@ struct Building {
     roof: Option<Roof>,
 }
 impl Building {
+    #[cfg(any(test,all(feature="blood-game",target_arch="wasm32")))]
+    fn pack_world(&self, out:&mut Vec<f64>) {
+        let n:usize=self.rings.iter().map(|r|1+2*r.len()).sum();
+        out.extend([n as f64,self.min[0],self.min[1],self.max[0],self.max[1],self.bottom,self.height]);
+        if let Some(r)=&self.roof {out.extend([1.,r.x,r.z,r.d,r.a,r.base,r.rise]);}
+        else {out.extend([0.;7]);}
+        for r in &self.rings {out.push(r.len() as f64);out.extend(r.iter().flatten().copied());}
+    }
     fn from_rings(rings: Vec<Vec<Point>>) -> Option<Self> {
         if rings.first()?.len() < 3
             || rings
@@ -287,7 +295,7 @@ impl Default for Flight {
     fn default() -> Self {
         let map: serde_json::Value =
             serde_json::from_str(include_str!("../mapa.json")).expect("mapa válido");
-        let roads = map["roads"]
+        let roads:Vec<Road> = map["roads"]
             .as_array()
             .expect("vias")
             .iter()
@@ -319,6 +327,12 @@ impl Default for Flight {
         if let Some(rows) = landmarks.as_array() {
             buildings.extend(rows.iter().filter_map(Building::from_landmark));
         }
+        #[cfg(all(feature="blood-game",target_arch="wasm32"))] {
+            let mut world=Vec::new();
+            for b in &buildings {b.pack_world(&mut world);}
+            let road_data=roads.iter().flat_map(|r:&Road|[r.x,r.z,r.u,r.v,r.width]).collect();
+            crate::blood_rules::blood_world_setup(world,road_data);
+        }
         Self {
             keys: HashSet::new(),
             pose: [0.; 4],
@@ -338,6 +352,10 @@ impl Default for Flight {
 }
 impl Flight {
     fn nearest_road(&self, x: f64, z: f64) -> Option<(f64, f64, f64, f64, f64)> {
+        #[cfg(all(feature="blood-game",target_arch="wasm32"))] {
+            let q=crate::blood_rules::blood_world_query(1,vec![x,z]);
+            if q.len()==6 {return if q[0]!=0. {Some((q[1],q[2],q[3],q[4],q[5]))} else {None};}
+        }
         let mut best: Option<(f64, f64, f64, f64, f64)> = None;
         for road in &self.roads {
             let dx = road.u - road.x;
@@ -392,6 +410,11 @@ impl Flight {
             .take(768)
             .filter_map(Building::from_dynamic)
             .collect();
+        #[cfg(all(feature="blood-game",target_arch="wasm32"))] {
+            let mut packed=Vec::new();
+            for b in &self.dynamic {b.pack_world(&mut packed);}
+            crate::blood_rules::blood_world_dynamic(packed);
+        }
     }
     fn radius(mode: u8) -> f64 {
         match mode {
@@ -414,6 +437,10 @@ impl Flight {
         }
     }
     fn roof_support(&self, x: f64, z: f64) -> f64 {
+        #[cfg(all(feature="blood-game",target_arch="wasm32"))] {
+            let q=crate::blood_rules::blood_world_query(0,vec![x,z]);
+            if q.len()==1 {return q[0];}
+        }
         self.buildings
             .iter()
             .filter(|b| b.roof.is_some() && b.solid_at(x, z))
@@ -428,6 +455,11 @@ impl Flight {
         y: f64,
         prior: Option<[f64; 3]>,
     ) -> Option<(f64, Point)> {
+        #[cfg(all(feature="blood-game",target_arch="wasm32"))] {
+            let [px,py,pz]=prior.unwrap_or([0.;3]);
+            let q=crate::blood_rules::blood_world_query(2,vec![mode as f64,x,z,y,prior.is_some() as u8 as f64,px,py,pz,0.]);
+            if q.len()==4 {return if q[0]!=0. {Some((q[1],[q[2],q[3]]))} else {None};}
+        }
         let (bottom, top) = Self::vertical(mode, y);
         self.buildings
             .iter()
@@ -483,6 +515,11 @@ impl Flight {
         y: f64,
         prior: Option<[f64; 3]>,
     ) -> Option<(f64, Point)> {
+        #[cfg(all(feature="blood-game",target_arch="wasm32"))] {
+            let [px,py,pz]=prior.unwrap_or([0.;3]);
+            let q=crate::blood_rules::blood_world_query(3,vec![mode as f64,x,z,y,prior.is_some() as u8 as f64,px,py,pz,0.]);
+            if q.len()==4 {return if q[0]!=0. {Some((q[1],[q[2],q[3]]))} else {None};}
+        }
         let (bottom, top) = Self::vertical(mode, y);
         let r = Self::radius(mode);
         self.dynamic
@@ -517,6 +554,11 @@ impl Flight {
         y: f64,
         prior: Option<[f64; 3]>,
     ) -> Option<(f64, Point)> {
+        #[cfg(all(feature="blood-game",target_arch="wasm32"))] {
+            let [px,py,pz]=prior.unwrap_or([0.;3]);
+            let q=crate::blood_rules::blood_world_query(4,vec![mode as f64,x,z,y,prior.is_some() as u8 as f64,px,py,pz,0.]);
+            if q.len()==4 {return if q[0]!=0. {Some((q[1],[q[2],q[3]]))} else {None};}
+        }
         self.static_contact(mode, x, z, y, prior)
             .into_iter()
             .chain(self.dynamic_contact(mode, x, z, y, prior))
@@ -576,6 +618,10 @@ impl Flight {
         feet: f64,
         old_y: f64,
     ) -> (f64, f64) {
+        #[cfg(all(feature="blood-game",target_arch="wasm32"))] {
+            let q=crate::blood_rules::blood_world_query(5,vec![mode as f64,x,z,nx,nz,feet,old_y]);
+            if q.len()==2 {return (q[0],q[1]);}
+        }
         let count = ((nx - x).hypot(nz - z) / (Self::radius(mode) * 0.65))
             .ceil()
             .max(1.) as usize;
@@ -615,6 +661,10 @@ impl Flight {
         self.move_ground(2, x, z, nx, nz, feet, feet)
     }
     fn move_drone(&self, from: [f64; 3], to: [f64; 3]) -> [f64; 3] {
+        #[cfg(all(feature="blood-game",target_arch="wasm32"))] {
+            let q=crate::blood_rules::blood_world_query(6,from.into_iter().chain(to).collect());
+            if q.len()==3 {return [q[0],q[1],q[2]];}
+        }
         let [dx, dy, dz] = [to[0] - from[0], to[1] - from[1], to[2] - from[2]];
         let count = ((dx * dx + dy * dy + dz * dz).sqrt() / 0.45).ceil().max(1.) as usize;
         let [dx, dy, dz] = [dx / count as f64, dy / count as f64, dz / count as f64];
@@ -926,6 +976,45 @@ impl Flight {
 #[cfg(test)]
 mod tests {
     use super::*;
+    // Export deterministic results from the native reference for the compiled Blood gate.
+    #[test]
+    fn blood_world_reference_fixtures() {
+        let Ok(path)=std::env::var("BLOOD_WORLD_FIXTURES") else {return};
+        let mut f=Flight::default();
+        f.set_obstacles(vec![0.,0.,1.,2.,0.4,0.1,1.3,25.,25.,2.,1.,0.3,0.4,2.]);
+        let mut world=vec![];for b in &f.buildings {b.pack_world(&mut world);}
+        let mut dynamic=vec![];for b in &f.dynamic {b.pack_world(&mut dynamic);}
+        let roads:Vec<_>=f.roads.iter().flat_map(|r|[r.x,r.z,r.u,r.v,r.width]).collect();
+        let mut cases=vec![];
+        let mut seed=577u32;
+        let mut rnd=||{seed=seed.wrapping_mul(1664525).wrapping_add(1013904223);seed as f64/4294967296.};
+        let encode=|p:Option<(f64,Point)>|p.map_or(vec![0.],|(d,[ux,uz])|vec![1.,d,ux,uz]);
+        for i in 0..1200 {
+            let b=&f.buildings[i%f.buildings.len()];
+            let x=if i%2==0 {b.min[0]+rnd()*(b.max[0]-b.min[0]+2.)-1.} else {rnd()*508.-254.};
+            let z=if i%2==0 {b.min[1]+rnd()*(b.max[1]-b.min[1]+2.)-1.} else {rnd()*444.-222.};
+            let mode=(i%5) as u8;
+            let y=if i%4==0 {0.105} else {rnd()*3.};
+            let prior=if i%3==0 {None} else {Some([x+rnd()-0.5,y+rnd()*0.5-0.25,z+rnd()-0.5])};
+            let [px,py,pz]=prior.unwrap_or([0.;3]);
+            let args=vec![mode as f64,x,z,y,prior.is_some() as u8 as f64,px,py,pz,0.];
+            cases.push((0,vec![x,z],vec![f.roof_support(x,z)]));
+            let road=f.nearest_road(x,z).map_or(vec![0.],|(d,a,b,c,e)|vec![1.,d,a,b,c,e]);
+            cases.push((1,vec![x,z],road));
+            cases.push((2,args.clone(),encode(f.static_contact(mode,x,z,y,prior))));
+            cases.push((3,args.clone(),encode(f.dynamic_contact(mode,x,z,y,prior))));
+            cases.push((4,args,encode(f.actor_contact(mode,x,z,y,prior))));
+            let nx=x+rnd()-0.5;let nz=z+rnd()-0.5;
+            if mode==0 {
+                let ny=y+rnd()-0.5;
+                cases.push((6,vec![x,y,z,nx,ny,nz],f.move_drone([x,y,z],[nx,ny,nz]).to_vec()));
+            } else {
+                let (a,b)=f.move_ground(mode,x,z,nx,nz,y,py);
+                cases.push((5,vec![mode as f64,x,z,nx,nz,y,py],vec![a,b]));
+            }
+        }
+        std::fs::write(path,serde_json::to_vec(&serde_json::json!({"world":world,"dynamic":dynamic,"roads":roads,"cases":cases})).unwrap()).unwrap();
+    }
     fn building(rings: Vec<Vec<[f64; 2]>>) -> Building {
         Building::from_rings(rings).expect("valid test polygon")
     }

@@ -7,6 +7,7 @@ export BLOOD_WASM_LD="${BLOOD_WASM_LD:-$(rustc --print sysroot)/lib/rustlib/$(ru
 db="$(pwd)/blood/out/store"
 (cd blood && blood --db "$db" test && blood --db "$db" check && blood --db "$db" lint)
 python3 build.py "$@"
+BLOOD_WORLD_FIXTURES="$(pwd)/blood/out/world-fixtures.json" cargo test --locked blood_world_reference_fixtures
 node --test blood/verify.cjs
 node --test src/*.test.cjs
 cargo test --locked

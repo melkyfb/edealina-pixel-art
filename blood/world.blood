@@ -1,0 +1,213 @@
+namespace edealina.game;
+
+// World records: ring payload length, AABB, bottom, height, roof flag,
+// roof centre/depth/angle/base/rise, then packed rings. Host validates geometry.
+priv fn radius(mode:u32)->f64 {
+    match mode { 0u32 => 1.1, 1u32 => 0.50, 3u32 => 0.105, 4u32 => 0.085, _ => 0.16 }
+}
+priv fn vertical(mode:u32,y:f64)->(f64,f64) {
+    match mode {0u32 => (y-0.48,y+0.48),1u32 => (y,y+0.95),3u32 => (y,y+0.40),4u32 => (y,y+0.30),_ => (y,y+1.05)}
+}
+priv fn roof_top(b:[f64],x:f64,z:f64)->f64 {
+    if b[7]==0.0 {return b[6]}
+    let (s,c)=std.f64.sin_cos(b[11])
+    b[12]+std.num.max(1.0-std.f64.abs((x-b[8])*s+(z-b[9])*c)/(b[10]*0.5),0.0)*b[13]
+}
+priv fn solid(b:[f64],x:f64,z:f64)->bool {
+    x>=b[1] && x<=b[3] && z>=b[2] && z<=b[4] && solid_impl(b[14..b.len()],x,z)!=0u32
+}
+priv fn contact(mut result:[f64],b:[f64],x:f64,z:f64,feet:f64,top:f64,r:f64)->bool {
+    if x<b[1]-r || x>b[3]+r || z<b[2]-r || z>b[4]+r || top<=b[5]-0.03 || feet>=roof_top(b,x,z)+0.03 {return false}
+    contact_impl(mut result,b[14..b.len()],x,z,r)!=0u32
+}
+priv fn centre_distance(b:[f64],x:f64,y:f64,z:f64)->f64 {
+    let dx=x-(b[1]+b[3])*0.5
+    let dz=z-(b[2]+b[4])*0.5
+    let dy=y-(b[5]+b[6])*0.5
+    dx*dx+dy*dy+dz*dz
+}
+// result = [hit, squared distance, tangent x, tangent z]; preserve first tie.
+priv fn query_contact(mut result:[f64],world:[f64],mode:u32,x:f64,z:f64,y:f64,prior:bool,px:f64,py:f64,pz:f64,dynamic:bool) {
+    let (bottom,top)=vertical(mode,y)
+    let r=radius(mode)
+    let i:u64=0
+    while i<world.len() {
+        if world.len()-i<14 {return}
+        let n=world[i].to_u64()
+        if n>world.len()-i-14 {return}
+        let end=i+14+n
+        let b=world[i..end]
+        i=end
+        if x<b[1]-r || x>b[3]+r || z<b[2]-r || z>b[4]+r {continue}
+        let feet=bottom
+        if !dynamic && mode==4u32 && prior && b[7]!=0.0 && solid(b,x,z) {
+            let rt=roof_top(b,x,z)+0.031
+            let on_same=solid(b,px,pz) && py>=roof_top(b,px,pz)+0.02 && rt-py<=0.19
+            if on_same || (py>=rt && y<=rt) {feet=std.num.max(bottom,rt)}
+        }
+        let hit:[f64;3]=[0.0,0.0,0.0]
+        let ceiling=if dynamic {top} else {std.num.max(top,feet+0.30)}
+        if !contact(mut hit,b,x,z,feet,ceiling,r) {continue}
+        if prior && (dynamic || (mode==0u32 && std.f64.is_finite(b[6]))) {
+            let (pb,pt)=vertical(mode,py)
+            let old:[f64;3]=[0.0,0.0,0.0]
+            if contact(mut old,b,px,pz,pb,pt,r) && centre_distance(b,x,y,z)>centre_distance(b,px,py,pz)+0.0000000001 {continue}
+        }
+        if result[0]==0.0 || hit[0]<result[1] {
+            result[0]=1.0
+            result[1]=hit[0]
+            result[2]=hit[1]
+            result[3]=hit[2]
+        }
+    }
+}
+priv fn actor(mut hit:[f64],world:[f64],dynamic:[f64],mode:u32,x:f64,z:f64,y:f64,px:f64,py:f64,pz:f64)->bool {
+    hit[0]=0.0
+    query_contact(mut hit,world,mode,x,z,y,true,px,py,pz,false)
+    query_contact(mut hit,dynamic,mode,x,z,y,true,px,py,pz,true)
+    hit[0]!=0.0
+}
+priv fn support(world:[f64],x:f64,z:f64)->f64 {
+    let i:u64=0
+    let high=0.105
+    while i<world.len() {
+        if world.len()-i<14 {return high}
+        let n=world[i].to_u64()
+        if n>world.len()-i-14 {return high}
+        let end=i+14+n
+        let b=world[i..end]
+        i=end
+        if b[7]!=0.0 && solid(b,x,z) {high=std.num.max(high,roof_top(b,x,z)+0.031)}
+    }
+    high
+}
+priv fn road_nearest(mut out:[f64],roads:[f64],x:f64,z:f64) {
+    out[0]=0.0
+    for i in 0..roads.len()/5 {
+        let j=i*5
+        let rx=roads[j]
+        let rz=roads[j+1]
+        let dx=roads[j+2]-rx
+        let dz=roads[j+3]-rz
+        let ls=dx*dx+dz*dz
+        if ls<0.0001 {continue}
+        let low:f64=0.0
+        let high:f64=1.0
+        for a in 0..2 {
+            let origin=if a==0 {rx} else {rz}
+            let delta=if a==0 {dx} else {dz}
+            let limit:f64=if a==0 {254.0} else {222.0}
+            if std.f64.abs(delta)<0.000000001 {
+                if std.f64.abs(origin)>limit {low=2.0}
+            } else {
+                let l=(-limit-origin)/delta
+                let h=(limit-origin)/delta
+                low=std.num.max(low,std.num.min(l,h))
+                high=std.num.min(high,std.num.max(l,h))
+            }
+        }
+        if low>high {continue}
+        let t=std.num.clamp(((x-rx)*dx+(z-rz)*dz)/ls,low,high)
+        let nx=rx+t*dx
+        let nz=rz+t*dz
+        let d=std.f64.sqrt((x-nx)*(x-nx)+(z-nz)*(z-nz))
+        if out[0]==0.0 || d<out[1] {
+            out[0]=1.0
+            out[1]=d
+            out[2]=nx
+            out[3]=nz
+            out[4]=std.f64.atan2(-dx,-dz)
+            out[5]=roads[j+4]*0.5
+        }
+    }
+}
+priv fn bounded(world:[f64],dynamic:[f64],mode:u32,x:f64,z:f64,dx:f64,dz:f64,feet:f64,old_y:f64)->(f64,f64) {
+    let hit:[f64;4]=[0.0,0.0,0.0,0.0]
+    let nx=std.num.clamp(x+dx,-254.0,254.0)
+    let nz=std.num.clamp(z+dz,-222.0,222.0)
+    if !actor(mut hit,world,dynamic,mode,nx,nz,feet,x,old_y,z) {return (nx,nz)}
+    let lo:f64=0.0
+    let hi:f64=1.0
+    for i in 0..8 {
+        let mid=(lo+hi)*0.5
+        let mx=std.num.clamp(x+dx*mid,-254.0,254.0)
+        let mz=std.num.clamp(z+dz*mid,-222.0,222.0)
+        if actor(mut hit,world,dynamic,mode,mx,mz,feet,x,old_y,z) {hi=mid} else {lo=mid}
+    }
+    (std.num.clamp(x+dx*lo,-254.0,254.0),std.num.clamp(z+dz*lo,-222.0,222.0))
+}
+priv fn sweep_ground(mut out:[f64],world:[f64],dynamic:[f64],mode:u32,x0:f64,z0:f64,nx:f64,nz:f64,feet:f64,old_y:f64) {
+    let dx0=nx-x0
+    let dz0=nz-z0
+    let count=std.num.max(std.f64.ceil(std.f64.sqrt(dx0*dx0+dz0*dz0)/(radius(mode)*0.65)),1.0).to_u64()
+    let dx=dx0/count.to_f64()
+    let dz=dz0/count.to_f64()
+    let x=x0
+    let z=z0
+    let hit:[f64;4]=[0.0,0.0,0.0,0.0]
+    for i in 0..count {
+        let tx=std.num.clamp(x+dx,-254.0,254.0)
+        let tz=std.num.clamp(z+dz,-222.0,222.0)
+        if actor(mut hit,world,dynamic,mode,tx,tz,feet,x,old_y,z) {
+            let along=dx*hit[2]+dz*hit[3]
+            let ux=hit[2]
+            let uz=hit[3]
+            let bx=x
+            let bz=z
+            let score:f64=0.0
+            let choices=if mode==1u32 {1u64} else {4u64}
+            for j in 0..choices {
+                let cx=if j==1 {along*ux} else if j==3 {0.0} else {dx}
+                let cz=if j==1 {along*uz} else if j==2 {0.0} else {dz}
+                let (px,pz)=bounded(world,dynamic,mode,x,z,cx,cz,feet,old_y)
+                let progress=(px-x)*dx+(pz-z)*dz
+                if progress>score {score=progress;bx=px;bz=pz}
+            }
+            x=bx
+            z=bz
+        } else {x=tx;z=tz}
+    }
+    out[0]=x
+    out[1]=z
+}
+priv fn sweep_drone(mut out:[f64],world:[f64],dynamic:[f64],x0:f64,y0:f64,z0:f64,nx:f64,ny:f64,nz:f64) {
+    let dx0=nx-x0
+    let dy0=ny-y0
+    let dz0=nz-z0
+    let count=std.num.max(std.f64.ceil(std.f64.sqrt(dx0*dx0+dy0*dy0+dz0*dz0)/0.45),1.0).to_u64()
+    let dx=dx0/count.to_f64()
+    let dy=dy0/count.to_f64()
+    let dz=dz0/count.to_f64()
+    let x=x0
+    let y=y0
+    let z=z0
+    let hit:[f64;4]=[0.0,0.0,0.0,0.0]
+    for i in 0..count {
+        for j in 0..5 {
+            let tx=x+if j==2 || j==4 {0.0} else {dx}
+            let ty=y+if j==0 || j==2 {dy} else {0.0}
+            let tz=z+if j==2 || j==3 {0.0} else {dz}
+            if !actor(mut hit,world,dynamic,0u32,tx,tz,ty,x,y,z) {x=tx;y=ty;z=tz;break}
+        }
+    }
+    out[0]=x
+    out[1]=y
+    out[2]=z
+}
+// op 0 support; 1 road; 2 static, 3 dynamic, 4 combined contact; 5/6 sweeps.
+@export("world_query")
+pub fn world_query(mut out:[f64],world:[f64],dynamic:[f64],roads:[f64],op:u32,args:[f64])->u32 {
+    if out.len()<6 {return 0u32}
+    if op==0u32 && args.len()==2 {out[0]=support(world,args[0],args[1]);return 1u32}
+    if op==1u32 && args.len()==2 {road_nearest(mut out,roads,args[0],args[1]);return 6u32}
+    if op>=2u32 && op<=4u32 && args.len()==9 {
+        out[0]=0.0
+        let m=args[0].to_u32()
+        if op!=3u32 {query_contact(mut out,world,m,args[1],args[2],args[3],args[4]!=0.0,args[5],args[6],args[7],false)}
+        if op!=2u32 {query_contact(mut out,dynamic,m,args[1],args[2],args[3],args[4]!=0.0,args[5],args[6],args[7],true)}
+        return 4u32
+    }
+    if op==5u32 && args.len()==7 {sweep_ground(mut out,world,dynamic,args[0].to_u32(),args[1],args[2],args[3],args[4],args[5],args[6]);return 2u32}
+    if op==6u32 && args.len()==6 {sweep_drone(mut out,world,dynamic,args[0],args[1],args[2],args[3],args[4],args[5]);return 3u32}
+    0u32
+}

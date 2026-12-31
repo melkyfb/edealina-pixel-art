@@ -35,6 +35,35 @@ function geometry(name,rings,x,z,radius){
   const result=new Float64Array(4);result[0]=hit;result.set(new Float64Array(k.memory.buffer,out,3),1);return result;
  },name==='polygon_solid'?-1:new Float64Array(0));
 }
+// One Flight instance owns this world. Bounded host buffers are reused for every frame.
+let worldPtr=0,roadPtr=0,dynamicPtr=0,worldLen=0,roadLen=0,dynamicLen=0,worldReady=false;
+root.bloodWorldSetup=(world,roads)=>{
+ worldReady=false;
+ if(world.length>262144||roads.length>32768||roads.length%5)return false;
+ return run('world_setup',k=>{
+  if(!worldPtr){worldPtr=k.blood_alloc(262144*8,16)>>>0;roadPtr=k.blood_alloc(32768*8,16)>>>0;dynamicPtr=k.blood_alloc(32768*8,16)>>>0;}
+  if(!worldPtr||!roadPtr||!dynamicPtr)throw Error('Blood world allocation');
+  new Float64Array(k.memory.buffer,worldPtr,world.length).set(world);
+  new Float64Array(k.memory.buffer,roadPtr,roads.length).set(roads);
+  worldLen=world.length;roadLen=roads.length;dynamicLen=0;worldReady=true;return true;
+ },false);
+};
+root.bloodWorldDynamic=values=>{
+ if(!worldReady||values.length>32768){worldReady=false;return false}
+ return run('world_dynamic',k=>{
+  new Float64Array(k.memory.buffer,dynamicPtr,values.length).set(values);
+  dynamicLen=values.length;return true;
+ },false);
+};
+root.bloodWorldQuery=(op,args)=>{
+ if(!worldReady||args.length>16||!Array.from(args).every(Number.isFinite))return new Float64Array(0);
+ return run('world_query_'+op,k=>{
+  new Float64Array(k.memory.buffer,buf,args.length).set(args);
+  const n=k.world_query(out,16,worldPtr,worldLen,dynamicPtr,dynamicLen,roadPtr,roadLen,op,buf,args.length);
+  if(!n||n>16)throw Error('Blood world query rejected');
+  return new Float64Array(new Float64Array(k.memory.buffer,out,n));
+ },new Float64Array(0));
+};
 root.experimentalDroneStep=(s,dt,t,f,b,v)=>state('drone_step',s,[dt,t,f,b,v]);
 root.bloodGroundStep=(s,m,dt,g,t,space)=>state('ground_step',s,[m,dt,g,t,space]);
 root.bloodJumpStep=(s,m,dt,space)=>state('jump_step',s,[m,dt,space]);

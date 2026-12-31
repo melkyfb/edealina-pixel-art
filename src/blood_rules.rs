@@ -5,6 +5,12 @@ use wasm_bindgen::prelude::*;
 #[cfg(all(feature="blood-game",target_arch="wasm32"))]
 #[wasm_bindgen]
 extern "C" {
+    #[wasm_bindgen(js_name=bloodWorldSetup)]
+    pub(crate) fn blood_world_setup(world:Vec<f64>,roads:Vec<f64>)->bool;
+    #[wasm_bindgen(js_name=bloodWorldDynamic)]
+    pub(crate) fn blood_world_dynamic(world:Vec<f64>)->bool;
+    #[wasm_bindgen(js_name=bloodWorldQuery)]
+    pub(crate) fn blood_world_query(op:u32,args:Vec<f64>)->Vec<f64>;
     #[wasm_bindgen(js_name=bloodGroundStep)]
     fn blood_ground(st: Vec<f64>, mode:u32, dt:f64, gas:f64, steering:f64, space:u32) -> Vec<f64>;
     #[wasm_bindgen(js_name=bloodJumpStep)]

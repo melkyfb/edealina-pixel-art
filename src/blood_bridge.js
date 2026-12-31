@@ -123,6 +123,10 @@ root.bloodCatStep=(s,dt,space,support)=>state('cat_step',s,[dt,space,support]);
 root.bloodPolygonSolid=(r,x,z)=>geometry('polygon_solid',r,x,z);
 root.bloodPolygonContact=(r,x,z,rad)=>geometry('polygon_contact',r,x,z,rad);
 root.edealinaBlood={
+ sessionPose:(x,y,z,yaw,mode)=>run('session_pose',k=>{
+  if(k.session_pose(out,5,x,y,z,yaw,mode,1)!==1)return null;
+  const [a,b,c,d,e]=new Float64Array(k.memory.buffer,out,5);return {x:a,y:b,z:c,yaw:d,mode:e};
+ },null),
  ambient:(kind,clock,phase,x,z,r,h)=>run('ambient_pose',k=>{
   if(k.ambient_pose(out,4,kind,clock,phase,x,z,r,h)!==1)throw Error('Blood ambient pose invalid');
   return new Float64Array(new Float64Array(k.memory.buffer,out,4));

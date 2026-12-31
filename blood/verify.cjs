@@ -217,3 +217,31 @@ test('Blood city preserves actor identity and falls back safely if the compiled 
   assert.equal(sim.cars[0],car);assert.equal(sim.bloodEdges,null);assert.ok(sim.clock>before);assert.ok(car.speed>0);
  }finally{delete global.window}
 });
+test('compiled Blood session rules match virtual spawn and timing across 5000 room states',()=>{
+ const k=new WebAssembly.Instance(new WebAssembly.Module(bytes),{}).exports;k.__wasm_call_ctors?.();
+ const ptr=k.blood_alloc(64*8,16),pads=Array.from({length:16},(_,i)=>[7+(i%4)*3.1,7,14+Math.floor(i/4)*3.1]);
+ for(let i=0;i<5000;i++){
+  const n=i%17,poses=Array.from({length:n},(_,j)=>[pads[j][0]+rand()*2-.5,7+rand()*3-1.5,pads[j][2]+rand()*2-.5]);
+  const flat=poses.flat();new Float64Array(k.memory.buffer,ptr,flat.length).set(flat);
+  const free=pads.findIndex(p=>poses.every(q=>Math.hypot(q[0]-p[0],q[2]-p[2])>2.7||Math.abs(q[1]-p[1])>1.1));
+  assert.equal(k.session_spawn(ptr,flat.length),free<0?n%16:free);
+  const now=1e12+i*100,a=now-Math.floor(rand()*30000),b=now-Math.floor(rand()*1000),c=now-Math.floor(rand()*5000);
+  assert.equal(k.session_timing(now,a,b,c),+(now-a>=25000)+2*(now-b>=750)+4*(now-c>=3000));
+ }
+ for(const dt of [749,750,751,2999,3000,3001,24999,25000,25001])assert.equal(k.session_timing(1e6,1e6-dt,1e6-dt,1e6-dt),+(dt>=25000)+2*(dt>=750)+4*(dt>=3000));
+});
+test('compiled pose normalization preserves browser precision and server limits',()=>{
+ const w=make(),k=new WebAssembly.Instance(new WebAssembly.Module(bytes),{}).exports;k.__wasm_call_ctors?.();const ptr=k.blood_alloc(5*8,16);
+ for(let i=0;i<5000;i++){
+  const x=rand()*508-254,y=rand()*125,z=rand()*444-222,yaw=rand()*1000-500,mode=i%5;
+  for(const frontend of [0,1]){
+   const f=frontend?100:1000,round=n=>Math.round(n*f)/f;
+   assert.equal(k.session_pose(ptr,5,x,y,z,yaw,mode,frontend),1);
+   compare(Array.from(new Float64Array(k.memory.buffer,ptr,5)),[round(x),round(y),round(z),round(Math.atan2(Math.sin(yaw),Math.cos(yaw))),mode]);
+  }
+  assert.equal(w.edealinaBlood.sessionPose(x,y,z,yaw,mode).mode,mode);
+ }
+ assert.equal(k.session_pose(ptr,5,254.0005,1,0,0,0,0),0);
+ assert.equal(k.session_pose(ptr,5,254.0005,1,0,0,0,1),1);
+ assert.equal(k.session_pose(ptr,5,255,1,0,0,0,1),0);
+});

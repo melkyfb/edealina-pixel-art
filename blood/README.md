@@ -1,4 +1,4 @@
-# Edealina — Blood-first, fase 4
+# Edealina — Blood-first, fase 5
 
 Blood 0.0.28 é a implementação principal das regras determinísticas aqui documentadas. O compilador é pré-alfa; preserve os testes e o fallback enquanto a integração amadurece. O mesmo módulo freestanding WASM, sem imports, é embarcado pelo build no PWA e no backend Node. A versão da aplicação continua compatível com a existente, sem mudança no armazenamento local, protocolo multiplayer, Cloudflare ou Redis.
 
@@ -8,6 +8,7 @@ Blood 0.0.28 é a implementação principal das regras determinísticas aqui doc
 | rules.blood | Cinemática terrestre dos quatro modos, salto, gato, clima, período, grupos de comandos, projeção GPS, câmera e campo de visão do trânsito |
 | geometry.blood | Teste poligonal exterior/furos, distância à parede e tangente de contato |
 | world.blood | Projeção rodoviária, altura de telhados, colisões estáticas/dinâmicas e sweep terrestre/aéreo |
+| session.blood | Spawn virtual, normalização da pose, expiração e cooldown com referência Node |
 | city.blood | Grafo dirigido, spawn determinístico, tráfego, pedestres, buzinas, saudações e órbitas ambientais |
 | flight.blood | Máquina de estado Flight: movimento, troca de personagem, destino, restauração, salto e recuperação de colisões |
 | root.blood | Exportações ABI da aplicação |
@@ -33,6 +34,6 @@ bash blood/build.sh --bindgen /caminho/wasm-bindgen
 
 ## Limites de migração
 
-Esta é a quarta etapa da migração, **não uma reescrita 100% Blood**. Foi testada a preservação do comportamento, incluindo a HUD móvel (viewport emulado). Three.js, WebGL/shaders, animações/modelos, DOM/Yew, PWA/service worker, APIs browser, persistência, validação de espaço livre dos animais, materialização de modelos e efeitos, rede e orquestração de sessão ainda permanecem nos hosts existentes. O backend usa a mesma regra numérica de posição virtual Blood com validação de segurança Node mantida. Hash/HMAC, aleatoriedade segura, CAS, isolamento/sessões, limites, CORS e filtragem de apelidos permanecem inalterados. Não substitua por criptografia Blood não auditada.
+Esta é a quinta etapa da migração, **não uma reescrita 100% Blood**. Foi testada a preservação do comportamento, incluindo a HUD móvel (viewport emulado). Three.js, WebGL/shaders, animações/modelos, DOM/Yew, PWA/service worker, APIs browser, persistência, validação de espaço livre dos animais, materialização de modelos e efeitos, rede e orquestração de sessão ainda permanecem nos hosts existentes. O backend usa as regras de posição virtual, spawn, normalização, expiração e cooldown Blood com referência e validação de segurança Node mantidas. Hash/HMAC, aleatoriedade segura, CAS, isolamento/sessões, limites, CORS e filtragem de apelidos permanecem inalterados. Não substitua por criptografia Blood não auditada.
 
-O motor de colisões e projeção rodoviária agora usa buffers de mundo estático/dinâmico, com 7.200 consultas determinísticas do mapa real verificadas contra o Rust. A máquina de estado Flight agora é Blood-first; Rust preserva a referência e fallback atômico. O grafo e os atores terrestres da cidade agora são Blood-first, com 1.600 frames de paridade (74 NPCs no mapa real) e 4.000 órbitas de animais/pássaros. A migração seguinte deve portar demais regras de domínio e sessão, em seguida UI e backend de sessão mantendo os adaptadores do navegador/Node e Three.js. A substituição do renderer exige outro projeto de engine, não um ganho automático da linguagem. A regressão tem precedência sobre percentual de código migrado.
+O motor de colisões e projeção rodoviária agora usa buffers de mundo estático/dinâmico, com 7.200 consultas determinísticas do mapa real verificadas contra o Rust. A máquina de estado Flight agora é Blood-first; Rust preserva a referência e fallback atômico. O grafo e os atores terrestres da cidade agora são Blood-first, com 1.600 frames de paridade (74 NPCs no mapa real) e 4.000 órbitas de animais/pássaros. O domínio numérico da sessão também foi portado. Permanecem a orquestração dos protocolos, UI/renderização, validação de strings, credenciais, CAS e I/O nos adaptadores do navegador/Node e Three.js. Não substituir criptografia auditada; melhorias de componentes de UI e regras restantes devem ser portadas individualmente e verificadas. A substituição do renderer exige outro projeto de engine, não um ganho automático da linguagem. A regressão tem precedência sobre percentual de código migrado.

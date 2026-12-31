@@ -8,3 +8,13 @@ test('production Blood kernel is active and numeric pose admission matches the r
  }
  assert.equal(validPoseBounds(NaN,7,0,0,1),false);assert.equal(validPoseBounds(0,7,0,0,0.5),false);
 });
+test('Blood session spawn, expiry and cooldown match production boundaries',async()=>{
+ const {spawnPose,timingRules}=await import('../lib/blood-rules.mjs');
+ assert.deepEqual(spawnPose([]),{x:7,y:7,z:14,yaw:.14,mode:0});
+ assert.deepEqual(spawnPose([{x:7,y:7,z:14}]),{x:10.1,y:7,z:14,yaw:.14,mode:0});
+ assert.deepEqual(spawnPose([{x:7,y:9,z:14}]),{x:7,y:7,z:14,yaw:.14,mode:0});
+ for(const elapsed of [0,749,750,2999,3000,24999,25000,25001,-1]){
+  const now=1000000,then=now-elapsed;
+  assert.deepEqual(timingRules(now,then,then,then),{expired:elapsed>=25000,pollReady:elapsed>=750,chatReady:elapsed>=3000});
+ }
+});

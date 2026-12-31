@@ -1,8 +1,8 @@
 import {randomBytes,randomInt,createHash,createHmac} from "node:crypto";
-import {validPoseBounds} from "./blood-rules.mjs";
+import {validPoseBounds,timingRules,spawnPose,normalizePose} from "./blood-rules.mjs";
 export const CHAT_OPTIONS=Object.freeze(["Oi!","Tudo bem?","Vamos passear?","Até logo!","Que legal!","Bom dia!","Boa noite!","Obrigado!","Venha comigo!","Tchau!"]);
-const MODELS=new Set([0,1,2,3,4]),PLAZA={x:7,y:7,z:14,yaw:.14,mode:0};
-const ROOM_TTL=90,PLAYER_TTL=25000,CHAT_TTL=25000,MAX_PLAYERS=16,MAX_EVENTS=64,POLL_MS=750,CHAT_MS=3000;
+const MODELS=new Set([0,1,2,3,4]);
+const ROOM_TTL=90,MAX_PLAYERS=16,MAX_EVENTS=64;
 const NAMES=["Andorinha","Capivara","Goiabinha","Girassol","Nuvem","Vagalume","Pipoca","Estrela","Peixinho","Grilo","Tucano","Sabiá","Corujinha","Borboleta","Flor","Lua","Sol","Bicudo","Tatu","Arara","Pintinho","Raposa","Gatinho","Aventureiro"];
 const BLOCKED=["puta","merda","caralho","foda","buceta","viado","idiota","retardado","porn","sex","fuck","shit","bitch","asshole","nazi","kill","whatsapp","telegram","instagram","telefone","endereco","email","cpf","contato"];
 const fold=s=>s.normalize("NFD").replace(/\p{M}/gu,"").toLowerCase().replace(/\s/g,"");
@@ -26,8 +26,7 @@ function cleanPose(p){
  if(!exact(p,["x","y","z","yaw","mode"])||Object.keys(p).length!==5)return null;
  if(![p.x,p.y,p.z,p.yaw].every(Number.isFinite)||!MODELS.has(p.mode))return null;
  if(!validPoseBounds(p.x,p.y,p.z,p.yaw,p.mode))return null;
- const round=n=>Math.round(n*1000)/1000;
- return {x:round(p.x),y:round(p.y),z:round(p.z),yaw:round(Math.atan2(Math.sin(p.yaw),Math.cos(p.yaw))),mode:p.mode};
+ return normalizePose(p);
 }
 function chooseAlias(players){
  const used=new Set(Object.values(players).map(p=>fold(p.alias)));
@@ -66,8 +65,8 @@ function validate(body){
  return v;
 }
 function prune(state,now){
- for(const [id,p] of Object.entries(state.players))if(now-p.updatedAt>=PLAYER_TTL)delete state.players[id];
- state.events=state.events.filter(e=>now-e.ts<CHAT_TTL).slice(-MAX_EVENTS);
+ for(const [id,p] of Object.entries(state.players))if(timingRules(now,p.updatedAt,p.lastPoll,p.lastChat).expired)delete state.players[id];
+ state.events=state.events.filter(e=>now-e.ts<25000&&!timingRules(now,e.ts,0,0).expired).slice(-MAX_EVENTS);
  return state;
 }
 function newState(){return {v:1,players:{},events:[]};}
@@ -86,8 +85,7 @@ function transition(raw,input,now,create=false){
   if(Object.keys(state.players).length>=MAX_PLAYERS)return {out:err(503,"room_full")};
   const alias=input.alias||chooseAlias(state.players);
   if(!alias||Object.values(state.players).some(p=>fold(p.alias)===fold(alias)))return {out:err(409,"alias_taken")};
-  const pads=Array.from({length:16},(_,i)=>({x:PLAZA.x+(i%4)*3.1,z:PLAZA.z+Math.floor(i/4)*3.1,y:PLAZA.y,yaw:PLAZA.yaw,mode:0}));
-  const spawn=pads.find(p=>Object.values(state.players).every(q=>Math.hypot(q.pose.x-p.x,q.pose.z-p.z)>2.7||Math.abs(q.pose.y-p.y)>1.1))||pads[Object.keys(state.players).length%16];
+  const spawn=spawnPose(Object.values(state.players).map(q=>q.pose));
   state.players[input.id]={alias,tokenHash:input.tokenHash,pose:spawn,updatedAt:now,lastPoll:0,lastChat:0};
   return {state,out:ok({...publicRoom(state,input.room,now),id:input.id,token:input.token,alias})};
  }
@@ -97,12 +95,12 @@ function transition(raw,input,now,create=false){
   delete state.players[input.id];state.events=state.events.filter(e=>e.playerId!==input.id);
   return {state,out:ok()};
  }
- if(now-p.lastPoll<POLL_MS)return {out:err(429,"poll_rate")};
+ if(!timingRules(now,p.updatedAt,p.lastPoll,p.lastChat).pollReady)return {out:err(429,"poll_rate")};
  if(input.alias&&fold(input.alias)!==fold(p.alias)&&Object.values(state.players).some(q=>q!==p&&fold(q.alias)===fold(input.alias)))return {out:err(409,"alias_taken")};
  if(input.alias)p.alias=input.alias;
  p.pose=input.pose;p.updatedAt=now;p.lastPoll=now;
  let chatAccepted=false;
- if(input.chat&&now-p.lastChat>=CHAT_MS){
+ if(input.chat&&timingRules(now,p.updatedAt,p.lastPoll,p.lastChat).chatReady){
   p.lastChat=now;chatAccepted=true;
   state.events.push({id:input.eventId,playerId:input.id,alias:p.alias,message:input.chat,ts:now});
   state.events=state.events.slice(-MAX_EVENTS);

@@ -1,0 +1,43 @@
+namespace edealina.game;
+
+// Numeric domain only. No session identifiers, tokens, aliases, or network access.
+@export("session_timing")
+pub fn session_timing(now:f64,updated:f64,poll:f64,chat:f64)->u32 {
+    let bits:u32=0
+    if now-updated>=25000.0 {bits+=1u32}
+    if now-poll>=750.0 {bits+=2u32}
+    if now-chat>=3000.0 {bits+=4u32}
+    bits
+}
+@export("session_spawn")
+pub fn session_spawn(poses:[f64])->u32 {
+    if poses.len()%3!=0||poses.len()>48 {return 255u32}
+    let n=poses.len()/3
+    for i in 0..16 {
+        let x=7.0+(i%4).to_f64()*3.1
+        let z=14.0+(i/4).to_f64()*3.1
+        let free=true
+        for j in 0..n {
+            let k=j*3
+            let dx=poses[k]-x;let dz=poses[k+2]-z
+            if std.f64.sqrt(dx*dx+dz*dz)<=2.7&&std.f64.abs(poses[k+1]-7.0)<=1.1 {free=false;break}
+        }
+        if free {return i.to_u32()}
+    }
+    (n%16).to_u32()
+}
+priv fn rounded(v:f64,factor:f64)->f64 {std.f64.floor(v*factor+0.5)/factor}
+@export("session_pose")
+pub fn session_pose(mut out:[f64],x:f64,y:f64,z:f64,yaw:f64,mode:u32,frontend:u32)->u32 {
+    if out.len()!=5||mode>4u32||!std.f64.is_finite(x)||!std.f64.is_finite(y)||!std.f64.is_finite(z)||!std.f64.is_finite(yaw) {return 0u32}
+    let margin=if frontend!=0u32 {0.001} else {0.0}
+    if std.f64.abs(x)>254.0+margin||std.f64.abs(z)>222.0+margin||y<0.0||y>125.0+margin||(frontend==0u32&&std.f64.abs(yaw)>1000000.0) {return 0u32}
+    let factor=if frontend!=0u32 {100.0} else {1000.0}
+    let (s,c)=std.f64.sin_cos(yaw)
+    out[0]=rounded(std.num.clamp(x,-254.0,254.0),factor)
+    out[1]=rounded(std.num.min(y,125.0),factor)
+    out[2]=rounded(std.num.clamp(z,-222.0,222.0),factor)
+    out[3]=rounded(std.f64.atan2(s,c),factor)
+    out[4]=mode.to_f64()
+    1u32
+}

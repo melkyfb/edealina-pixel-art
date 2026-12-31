@@ -19,7 +19,9 @@ function virtualPose(state){
   const [x,y,z,yaw]=state, mode=state[6];
   if(![x,y,z,yaw].every(Number.isFinite)||![0,1,2,3,4].includes(mode)||Math.abs(x)>254.001||Math.abs(z)>222.001||y<0||y>125.001)return null;
   const round=(n)=>Math.round(n*100)/100;
-  return {x:round(Math.max(-254,Math.min(254,x))),y:round(Math.min(125,y)),z:round(Math.max(-222,Math.min(222,z))),yaw:round(Math.atan2(Math.sin(yaw),Math.cos(yaw))),mode};
+  const ref={x:round(Math.max(-254,Math.min(254,x))),y:round(Math.min(125,y)),z:round(Math.max(-222,Math.min(222,z))),yaw:round(Math.atan2(Math.sin(yaw),Math.cos(yaw))),mode};
+  const got=typeof window!=='undefined'?window.edealinaBlood?.sessionPose(x,y,z,yaw,mode):null;
+  return got&&Object.keys(ref).every(k=>Object.is(ref[k],got[k]))?got:ref;
 }
 function chatPreset(value){return QUICK_CHAT.includes(value)?value:null;}
 function roomCode(value){return String(value??'').trim().toUpperCase().replace(/[^A-Z0-9]/g,'').slice(0,6);}

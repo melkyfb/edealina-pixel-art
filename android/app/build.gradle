@@ -1,0 +1,29 @@
+plugins { id 'com.android.application' }
+android {
+    namespace 'tech.melky.edealina'
+    compileSdk 36
+    defaultConfig {
+        applicationId 'tech.melky.edealina'
+        minSdk 28
+        targetSdk 36
+        versionCode 1
+        versionName '1.0.0'
+    }
+    buildTypes {
+        debug { applicationIdSuffix '.test'; versionNameSuffix '-test' }
+        release {
+            minifyEnabled false
+            // Configure release signing with the owner's upload key outside source control.
+        }
+    }
+    compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
+    sourceSets.main.assets.srcDir(layout.buildDirectory.dir('generated/gameAssets'))
+}
+def generateAssets = tasks.register('generateGameAssets', Exec) {
+    def repo = rootProject.projectDir.parentFile
+    def output = layout.buildDirectory.dir('generated/gameAssets')
+    inputs.files(fileTree(repo) { include 'index.html', 'src/*.js', 'src/pwa-head.html', 'android/prepare_assets.py', 'android/family-location.js', '*LICENSE*.txt' })
+    outputs.dir(output)
+    commandLine 'python3', new File(rootProject.projectDir, 'prepare_assets.py'), '--out', output.get().asFile
+}
+tasks.named('preBuild').configure { dependsOn generateAssets }

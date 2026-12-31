@@ -1,0 +1,9 @@
+# Verification — 2026-12-31
+
+- Java 17 (Temurin), Android SDK 36 and Build Tools 36.0.0, Android Gradle Plugin 8.13.2, Gradle 8.13. Release build completed successfully (82 tasks; final incremental build 19 executed).
+- Test APK signed with development-only key, `apksigner verify` passed v2. Package `tech.melky.edealina.test`, version 1.0.0-test, min API 28 / target API 36. Manifest has exactly INTERNET permission, no location, external storage, microphone, camera or advertising ID. No embedded release keystore.
+- AAB generated for final package `tech.melky.edealina`, unsigned (expected). Both ZIP archives passed integrity checks and included identical restricted local HTML (SHA-256 prefix 3c7df313ad72).
+- 2 Python packaging checks passed; pure Java native route policy smoke test passed including blocked network without authorization, query variants, wrong host and scheme. Existing web JS suite: 38 passed.
+- Automated browser test on isolated Brave/Chromium in 412×850 and 850×412 with mocked native bridge and mocked backend. All three Blood engine indicators present, all 5 playable modes, weather, no GPS UI, no external requests before adult approval, generated pseudonyms, private room join, explicit leave, revocation and prompt on next entry passed. No real GPS, room, or personal data were used. Browser test is not evidence that the Android WebView/credential dialog works on a physical device.
+- Android SDK installed in isolated build workspace. ADB found no connected devices, and KVM device was not available for hardware-accelerated emulator. Real-device launch, performance, family PIN enrolment, system lifecycle and real Play pre-launch review remain outstanding. APK is a test artifact, not a Play release.
+- Web entry HTML, service worker and backend remain byte-identical to base commit cd79ae8. No deployment.

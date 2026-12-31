@@ -1,0 +1,25 @@
+namespace edealina.game;
+
+/// Proposed motion only; map and dynamic obstacle resolution remain in Rust.
+/// State: x, y, z, yaw, vx, vy, vz, angular velocity.
+/// Inputs: dt in seconds, turn, forward, sideways, vertical in [-1,1].
+@export("drone_step")
+pub fn drone_step(mut state: [f64], dt_input: f64, turn: f64, forward: f64, side: f64, vertical: f64) -> u32 {
+    if state.len() != 8 { return 0u32 }
+    let dt = std.num.clamp(dt_input, 0.0, 0.06)
+    let f = 1.0 - std.f64.exp(-4.0 * dt)
+    state[7] += (turn * 1.7 - state[7]) * f
+    state[3] += state[7] * dt
+    let (s, c) = std.f64.sin_cos(state[3])
+    let tx = (side * c - forward * s) * 24.0
+    let ty = vertical * 9.0
+    let tz = (-forward * c - side * s) * 24.0
+    if ty == 0.0 || state[5] * ty < 0.0 { state[5] = 0.0 }
+    state[4] += (tx - state[4]) * f
+    state[5] += (ty - state[5]) * f
+    state[6] += (tz - state[6]) * f
+    state[0] = std.num.clamp(state[0] + state[4] * dt, -254.0, 254.0)
+    state[1] = std.num.clamp(state[1] + state[5] * dt, 0.65, 125.0)
+    state[2] = std.num.clamp(state[2] + state[6] * dt, -222.0, 222.0)
+    1u32
+}

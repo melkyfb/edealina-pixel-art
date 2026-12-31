@@ -1,0 +1,106 @@
+// Exercise the same compiled module and bridge that production loads.
+const assert=require('node:assert/strict');
+const test=require('node:test');
+const fs=require('node:fs');
+const vm=require('node:vm');
+const path=require('node:path');
+const bytes=fs.readFileSync(path.join(__dirname,'out/edealina-game.wasm'));
+const script=fs.readFileSync(path.join(__dirname,'../src/blood_bridge.js'),'utf8');
+const make=(b=bytes)=>{
+ const win={document:{documentElement:{setAttribute(){}}}};
+ vm.runInNewContext(script.replace('__BLOOD_GAME_WASM__',b.toString('base64')),{window:win,atob,WebAssembly,Float64Array,Uint8Array,console:{warn(){}}});
+ return win;
+};
+let seed=33;
+const rand=()=>{seed=(Math.imul(seed,1664525)+1013904223)>>>0;return seed/4294967296};
+const clamp=(n,l,h)=>Math.min(h,Math.max(l,n));
+const compare=(a,b)=>{assert.equal(a.length,b.length);for(let i=0;i<a.length;i++)assert.ok(Math.abs(a[i]-b[i])<1e-8,`field ${i}: ${a[i]} != ${b[i]}`)};
+test('all WASM exports load, ground movement matches reference for 12,000 steps per mode',()=>{
+ const w=make();
+ for(let mode=1;mode<=4;mode++){
+  let a=[0,0,.14,0,0,0,0,0],b=[...a];
+  for(let i=0;i<12000;i++){
+   let dt=rand()*.06,g=Math.floor(rand()*3)-1,t=Math.floor(rand()*3)-1,space=i%7===0?1:0;
+   let target=mode===1&&space?0:g*(g>=0?[0,6,2.4,4.3,5.2][mode]:[0,3,1,1.8,2.2][mode]);
+   let r=1-Math.exp(-(Math.abs(target)<.01?7:2.5)*dt);
+   a[3]+=(target-a[3])*r;a[2]+=t*(Math.abs(a[3])>.15?Math.sign(a[3]):1)*(.8+1.7*clamp(Math.abs(a[3])/6,0,1))*dt;
+   a[4]=-Math.sin(a[2])*a[3];a[5]=-Math.cos(a[2])*a[3];a[0]=clamp(a[0]+a[4]*dt,-254,254);a[1]=clamp(a[1]+a[5]*dt,-222,222);
+   b=Array.from(w.bloodGroundStep(b,mode,dt,g,t,space));compare(a,b);
+  }
+ }
+ assert.equal(w.edealinaBlood.diagnostics().engine,'blood');
+});
+test('jump and cat state preserve hold/release, landing and repeated jump',()=>{
+ const w=make();
+ for(const mode of [2,3]){
+  let a=[0,0,0],b=[...a],duration=mode===2?.8:.55,peak=mode===2?.65:.43;
+  for(let i=0;i<5000;i++){let dt=rand()*.06,space=i%30<15?1:0;
+   if(space&&!a[1]&&a[0]<=0)a[0]=duration;
+   a[1]=space;a[0]=Math.max(0,a[0]-dt);let p=a[0]/duration;a[2]=.105+4*peak*p*(1-p);
+   b=Array.from(w.bloodJumpStep(b,mode,dt,space));compare(a,b);
+  }
+ }
+ let a=[.105,0,1,0],b=[...a];
+ for(let i=0;i<5000;i++){
+  let dt=rand()*.06,space=i%50<15?1:0,support=i%100<50?.105:1.3,old=a[0];
+  a[0]=Math.max(old,.105);
+  if(space&&!a[3]&&a[2]){a[2]=0;a[1]=8.2}a[3]=space;
+  if(!a[2]){a[1]-=11*dt;a[0]+=a[1]*dt;if(a[1]<=0&&a[0]<=support&&old>=support-.02){a[0]=support;a[2]=1;a[1]=0}else if(a[0]<.105){a[0]=.105;a[2]=1;a[1]=0}}
+  b=Array.from(w.bloodCatStep(b,dt,space,support));compare(a,b);
+ }
+});
+test('polygon exact concave and hole parity including nearest tangent',()=>{
+ const w=make(),cases=[[[[0,0],[4,0],[4,1],[1,1],[1,4],[0,4]]],[[[0,0],[6,0],[6,6],[0,6]],[[2,2],[4,2],[4,4],[2,4]]],[[[0,-2],[2,0],[0,2],[-2,0]]]];
+ function inside(r,x,z){let h=false;for(let i=0;i<r.length;i++){const a=r[i],b=r[(i+1)%r.length];if((a[1]>z)!==(b[1]>z)&&x<(b[0]-a[0])*(z-a[1])/(b[1]-a[1])+a[0])h=!h}return h;}
+ for(const rings of cases){
+  const packed=rings.flatMap(r=>[r.length,...r.flat()]);
+  for(let i=0;i<12000;i++){
+   let x=rand()*10-3,z=rand()*10-3,rad=.085+rand()*1.1;
+   const solid=inside(rings[0],x,z)&&!rings.slice(1).some(r=>inside(r,x,z));
+   assert.equal(w.bloodPolygonSolid(packed,x,z),solid?1:0);
+   let best=null;for(const r of rings)for(let j=0;j<r.length;j++){const a=r[j],b=r[(j+1)%r.length],dx=b[0]-a[0],dz=b[1]-a[1],l2=dx*dx+dz*dz;if(l2<1e-12)continue;const t=clamp(((x-a[0])*dx+(z-a[1])*dz)/l2,0,1),ex=x-(a[0]+t*dx),ez=z-(a[1]+t*dz),d=ex*ex+ez*ez;if(!best||d<best[0])best=[d,dx/Math.sqrt(l2),dz/Math.sqrt(l2)]}
+   const got=w.bloodPolygonContact(packed,x,z,rad),hit=!!best&&(solid||best[0]<rad*rad-1e-10);
+   assert.equal(got[0],hit?1:0);if(hit)compare(Array.from(got.slice(1)),best);
+  }
+ }
+});
+test('weather, time, HUD key groups and GPS use the same production rules',()=>{
+ const w=make(),r=w.edealinaBlood;
+ for(let code=0;code<=100;code++)for(const wind of [0,27,28,50]){
+  const exp=[45,48].includes(code)?3:[71,73,75,77,85,86].includes(code)?4:(code>=51&&code<=67)||(code>=80&&code<=82)||(code>=95&&code<=99)?2:wind>=28?5:[1,2,3].includes(code)?1:0;
+  assert.equal(r.weather(code,wind),exp);
+ }
+ for(let m=0;m<1440;m++){const exp=m>=311&&m<381?3:m>=1090&&m<1170?1:m>=381&&m<1090?0:2;assert.equal(r.period(m,346,1135),exp);}
+ for(let mode=0;mode<=4;mode++)for(let key=0;key<=10;key++)assert.equal(r.axis(key,mode), (mode===0?[0,1,2,3,4,5,6,7,4,5,255]:[0,1,2,3,2,3,0,1,2,3,255])[key]);
+ for(let i=0;i<10000;i++){
+  const lat=-17.42315+(rand()-.5)*.03,lon=-49.66484+(rand()-.5)*.03;
+  const x=(lon+49.66484)*27830*Math.cos(-17.42315*Math.PI/180),z=(-17.42315-lat)*27830;const hit=Math.abs(x)<=254.000001&&Math.abs(z)<=222.000001;
+  const res=r.project(lat,lon);assert.equal(res.valid,hit);if(hit)compare([res.x,res.z],[clamp(x,-254,254),clamp(z,-222,222)]);
+ }
+});
+test('invalid binary fails safely back to reference rules',()=>{
+ const w=make(Buffer.from('bad wasm'));assert.equal(w.edealinaBlood.diagnostics().engine,'rust-js-fallback');assert.equal(w.bloodGroundStep([0,0,0,0,0,0,0,0],1,.05,1,0,0).length,0);assert.equal(w.edealinaBlood.weather(61,10),null);assert.equal(w.bloodPolygonSolid([],0,0),-1);
+});
+test('camera and traffic pure calculations preserve all tested positions',()=>{
+ const w=make(),r=w.edealinaBlood;
+ for(let i=0;i<10000;i++){
+  const yaw=(rand()-.5)*6,pitch=(rand()-.5)*5.4,dx=(rand()-.5)*1000,dy=(rand()-.5)*1000;
+  const a=yaw-dx*.006;const got=r.camera(yaw,pitch,dx,dy);
+  compare([got.yaw,got.pitch],[Math.atan2(Math.sin(a),Math.cos(a)),clamp(pitch-dy*.006,-2.7,2.7)]);
+  const ax=rand()*10,az=rand()*10,x=rand()*10,z=rand()*10,angle=rand()*6.28,vx=Math.cos(angle),vz=Math.sin(angle),rx=x-ax,rz=z-az;
+  assert.equal(r.ahead(ax,az,vx,vz,x,z,3.3,1.05),rx*vx+rz*vz>-.55&&rx*vx+rz*vz<3.3&&Math.abs(rx*vz-rz*vx)<1.05);
+ }
+});
+test('production drone rules preserve release, reversal, bounds and horizontal inertia',()=>{
+ const w=make();let a=[7,70,14,.14,0,0,0,0],b=[...a];
+ for(let i=0;i<12008;i++){
+  const dt=rand()*.08,turn=Math.floor(rand()*3)-1,forward=Math.floor(rand()*3)-1,side=Math.floor(rand()*3)-1,vertical=Math.floor(rand()*3)-1;
+  const step=clamp(dt,0,.06),f=1-Math.exp(-4*step);
+  a[7]+=(turn*1.7-a[7])*f;a[3]+=a[7]*step;
+  const s=Math.sin(a[3]),c=Math.cos(a[3]),targets=[(side*c-forward*s)*24,vertical*9,(-forward*c-side*s)*24];
+  if(targets[1]===0||a[5]*targets[1]<0)a[5]=0;
+  for(let j=0;j<3;j++)a[4+j]+=(targets[j]-a[4+j])*f;
+  a[0]=clamp(a[0]+a[4]*step,-254,254);a[1]=clamp(a[1]+a[5]*step,.65,125);a[2]=clamp(a[2]+a[6]*step,-222,222);
+  b=Array.from(w.experimentalDroneStep(b,dt,turn,forward,side,vertical));compare(a,b);
+ }
+});

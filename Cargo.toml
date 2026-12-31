@@ -5,6 +5,7 @@ edition = "2021"
 
 [features]
 blood-experiment = []
+blood-game = ["blood-experiment"]
 
 [dependencies]
 yew = { version = "0.21", features = ["csr"] }

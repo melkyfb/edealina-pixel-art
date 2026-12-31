@@ -1,0 +1,35 @@
+# Edealina — Blood-first, fase 1
+
+Blood 0.0.28 é a primeira implementação das regras determinísticas aqui documentadas. O compilador é pré-alfa; preserve os testes e o fallback enquanto a integração amadurece. O mesmo módulo freestanding WASM, sem imports, é embarcado pelo build no PWA e no backend Node. A versão da aplicação continua compatível com a existente, sem mudança no armazenamento local, protocolo multiplayer, Cloudflare ou Redis.
+
+| Arquivo | Responsabilidade |
+|---|---|
+| drone.blood | Cinemática do drone, limites e parada vertical |
+| rules.blood | Cinemática terrestre dos quatro modos, salto, gato, clima, período, grupos de comandos, projeção GPS, câmera e campo de visão do trânsito |
+| geometry.blood | Teste poligonal exterior/furos, distância à parede e tangente de contato |
+| root.blood | Exportações ABI da aplicação |
+| rules_tests.blood / drone_tests.blood | Testes Blood |
+| verify.cjs | Paridade numérica da ABI real em milhares de casos e fallback |
+
+## Desenvolvimento com IA
+
+Peça ao agente para editar primeiro a regra em `blood/` e seu teste; não modifique arquivos gerados `index.html`, `sw.js` ou `server/lib/blood-kernel.mjs`. A interface de WASM usa arrays f64 e escala/unidades existentes; não introduza dados privados no módulo ou rede. O host Rust/JS mantém referência equivalente como fallback. Qualquer mudança intencional de comportamento deve atualizar a referência e testar a mesma entrada nos dois motores.
+
+```sh
+# Dev rápido
+cd blood
+blood test
+blood check
+blood lint
+cd ..
+# Build de produção, paridade e regressões de todas as camadas
+bash blood/build.sh --bindgen /caminho/wasm-bindgen
+```
+
+`python3 build.py` compila o Blood por padrão. Use `--rust-only --output /tmp/edealina-reference.html` para referência sem alterar o HTML público; este modo não regenera o kernel Node. Ambiente testado: Blood 0.0.28, Clang 21.1.8, Rust 1.101.0, wasm-ld do Rust 23.1.8, Node 26.15.1; para outras versões, repetir todas as verificações. Use caminhos `BLOOD_CC` e `BLOOD_WASM_LD` se necessário.
+
+## Limites de migração
+
+Esta é a primeira etapa em produção, **não uma reescrita 100% Blood**. Foi testada a preservação do comportamento, incluindo a HUD móvel (viewport emulado). Three.js, WebGL/shaders, animações/modelos, DOM/Yew, PWA/service worker, APIs browser, persistência, gestão da malha viária, resolução/sweep e estado dos atores/colisões, rede e orquestração de sessão ainda permanecem nos hosts existentes. O backend usa a mesma regra numérica de posição virtual Blood com validação de segurança Node mantida. Hash/HMAC, aleatoriedade segura, CAS, isolamento/sessões, limites, CORS e filtragem de apelidos permanecem inalterados. Não substitua por criptografia Blood não auditada.
+
+A migração seguinte deve portar em isolamento a máquina de estado Flight e o grafo de cidade, em seguida UI e backend de sessão mantendo os adaptadores do navegador/Node e Three.js. A substituição do renderer exige outro projeto de engine, não um ganho automático da linguagem. A regressão tem precedência sobre percentual de código migrado.

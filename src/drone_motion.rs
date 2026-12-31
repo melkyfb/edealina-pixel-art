@@ -2,7 +2,6 @@
 // The calling Flight keeps the map collision resolution unchanged.
 pub(crate) const DRONE_FLOOR: f64 = 0.65;
 
-#[cfg(not(all(feature = "blood-experiment", target_arch = "wasm32")))]
 pub(crate) fn propose(state: &mut [f64; 8], dt: f64, turn: f64, a: f64, b: f64, vertical: f64) {
     let dt = dt.clamp(0., 0.06);
     let f = 1. - (-4. * dt).exp();
@@ -35,8 +34,7 @@ pub(crate) fn propose_game(state: &mut [f64; 8], dt: f64, turn: f64, a: f64, b: 
     #[cfg(all(feature = "blood-experiment", target_arch = "wasm32"))]
     {
         let result = blood_step(state.to_vec(), dt, turn, a, b, vertical);
-        state.copy_from_slice(&result);
+        if result.len()==8 { state.copy_from_slice(&result); return; }
     }
-    #[cfg(not(all(feature = "blood-experiment", target_arch = "wasm32")))]
     propose(state, dt, turn, a, b, vertical);
 }

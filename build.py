@@ -1,11 +1,13 @@
 #!/usr/bin/env python3
 """Generate the self-contained Edealina page on Linux, macOS or Windows."""
-import argparse, base64, hashlib, json, pathlib, subprocess
+import argparse, base64, hashlib, json, os, pathlib, subprocess
 ROOT=pathlib.Path(__file__).resolve().parent
 parser=argparse.ArgumentParser()
 parser.add_argument("--bindgen", default="wasm-bindgen")
 parser.add_argument("--multiplayer-api", default="https://edealina-multiplayer.vercel.app")
 parser.add_argument("--experimental-blood", type=pathlib.Path, help="Blood drone kernel; isolated experimental game (no PWA)")
+parser.add_argument("--rust-only",action="store_true",help="Reference build without the Blood kernel")
+parser.add_argument("--blood-wasm",type=pathlib.Path,help="Use a previously compiled production Blood kernel (otherwise compile it)")
 parser.add_argument("--output", type=pathlib.Path, default=ROOT/"index.html")
 args=parser.parse_args()
 if args.experimental_blood:
@@ -17,7 +19,19 @@ def run(*args):
     subprocess.run(args,cwd=ROOT,check=True)
 def read(name):
     return (ROOT/name).read_text(encoding="utf-8")
-features=["--features","blood-experiment"] if args.experimental_blood else []
+production_blood=not args.experimental_blood and not args.rust_only
+if production_blood:
+    module=args.blood_wasm or ROOT/"blood/out/edealina-game.wasm"
+    if not args.blood_wasm:
+        module.parent.mkdir(parents=True,exist_ok=True)
+        env=os.environ.copy()
+        if "BLOOD_WASM_LD" not in env:
+            host=next(x.split(": ",1)[1] for x in subprocess.check_output(["rustc","-vV"],text=True).splitlines() if x.startswith("host: "))
+            sysroot=subprocess.check_output(["rustc","--print","sysroot"],text=True).strip()
+            linker=pathlib.Path(sysroot)/"lib"/"rustlib"/host/"bin"/"gcc-ld"/("wasm-ld.exe" if os.name=="nt" else "wasm-ld")
+            if linker.exists():env["BLOOD_WASM_LD"]=str(linker)
+        subprocess.run(["blood","--db",str(ROOT/"blood/out/store"),"build","edealina.game.root","--emit","cdylib","--target","wasm32-unknown-unknown","--opt","z","--lto","full","-o",str(module.resolve())],cwd=ROOT/"blood",env=env,check=True)
+features=["--features","blood-experiment"] if args.experimental_blood else ["--features","blood-game"] if production_blood else []
 run("cargo","build","--locked","--release","--target","wasm32-unknown-unknown",*features)
 run(args.bindgen,"target/wasm32-unknown-unknown/release/edealina.wasm","--target","no-modules","--out-dir","target/web")
 wasm=base64.b64encode((ROOT/"target/web/edealina_bg.wasm").read_bytes()).decode("ascii")
@@ -29,6 +43,11 @@ scene=read("src/scene.js").replace("__HORSE__",horse).replace("__MAPA__",read("m
 pwa_head=read("src/pwa-head.html") if not args.experimental_blood else ""
 pwa_script=read("src/pwa.js") if not args.experimental_blood else ""
 bridge=""
+if production_blood:
+    encoded=base64.b64encode(module.read_bytes()).decode("ascii")
+    bridge=read("src/blood_bridge.js").replace("__BLOOD_GAME_WASM__",encoded)
+    if args.output.resolve()==(ROOT/"index.html").resolve():
+        (ROOT/"server/lib/blood-kernel.mjs").write_text('// Generated from blood/ by build.py; do not edit.\nexport default "'+encoded+'";\n',encoding="utf-8")
 if args.experimental_blood:
     encoded=base64.b64encode(args.experimental_blood.read_bytes()).decode("ascii")
     bridge=read("experiments/blood-wasm/bridge.js").replace("__BLOOD_WASM__",encoded)

@@ -1,0 +1,26 @@
+namespace edealina.game;
+
+@export("game_root")
+pub fn root(flag: u32) -> u32 {
+    if flag == 0x45444541 {
+        let st: [f64; 8] = [0.0,7.0,0.0,0.0,0.0,0.0,0.0,0.0]
+        let jump: [f64; 3] = [0.0,0.0,0.0]
+        let cat: [f64; 4] = [0.105,0.0,1.0,0.0]
+        let gps: [f64; 2] = [0.0,0.0]
+        let rings: [f64; 7] = [3.0,0.0,0.0,1.0,0.0,0.0,1.0]
+        let _ = drone_step(mut st,0.05,0.0,0.0,0.0,0.0)
+        let _ = ground_step(mut st,1u32,0.05,0.0,0.0,0u32)
+        let _ = jump_step(mut jump,2u32,0.05,0u32)
+        let _ = cat_step(mut cat,0.05,0u32,0.105)
+        let _ = polygon_solid(rings,0.0,0.0)
+        let _ = polygon_contact(mut jump,rings,0.0,0.0,0.1)
+        let _ = weather_code(0.0,0.0)
+        let _ = period_code(0.0,360.0,1080.0)
+        let _ = input_axis(0u32,0u32)
+        let _ = camera_drag(mut gps,0.0,0.0)
+        let _ = traffic_ahead(0.0,0.0,1.0,0.0,2.0,0.0,3.3,1.0)
+        let _ = pose_valid(0.0,7.0,0.0,0.0,0u32)
+        let _ = project_local(mut gps,-17.42315,-49.66484)
+    }
+    0x45444541
+}

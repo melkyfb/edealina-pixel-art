@@ -4,8 +4,12 @@
 "use strict";
 const padSelector='footer .pad button[data-k]';
 const menuSelector='button,select,input,a,dialog,#edealina-multiplayer .mp-panel';
-const valid=new Set(['w','s','a','d','q','e','arrowup','arrowdown','arrowleft','arrowright',' ']);
+const keyOrder=['w','s','a','d','q','e','arrowup','arrowdown','arrowleft','arrowright',' '];
+const valid=new Set(keyOrder);
 function axis(key,mode){
+ const rule=typeof window!=="undefined"?window.edealinaBlood?.axis(keyOrder.indexOf(key),mode):null;
+ if(rule!=null)return rule===255?null:[Math.floor(rule/2),rule%2];
+
  const pairs=mode===0?[[['w'],['s']],[['a'],['d']],[['q','arrowleft'],['e','arrowright']],[['arrowup'],['arrowdown']]]:
   [[['w','arrowup'],['s','arrowdown']],[['a','q','arrowleft'],['d','e','arrowright']]];
  for(let i=0;i<pairs.length;i++)for(let side=0;side<2;side++)if(pairs[i][side].includes(key))return [i,side];

@@ -1,0 +1,22 @@
+namespace edealina.game;
+
+test "release climb stops altitude immediately" {
+    let st: [f64; 8] = [0.0, 7.0, 0.0, 0.0, 0.0, 8.0, 0.0, 0.0]
+    let _ = drone_step(mut st, 0.05, 0.0, 0.0, 0.0, 0.0)
+    assert st[1] == 7.0
+    assert st[5] == 0.0
+}
+
+test "reversing vertical control starts in correct direction" {
+    let st: [f64; 8] = [0.0, 7.0, 0.0, 0.0, 0.0, -8.0, 0.0, 0.0]
+    let _ = drone_step(mut st, 0.05, 0.0, 0.0, 0.0, 1.0)
+    assert st[1] > 7.0
+    assert st[5] > 0.0
+}
+
+test "horizontal inertia retained when releasing forward" {
+    let st: [f64; 8] = [0.0, 7.0, 0.0, 0.0, 0.0, 0.0, -10.0, 0.0]
+    let _ = drone_step(mut st, 0.05, 0.0, 0.0, 0.0, 0.0)
+    assert st[2] < 0.0
+    assert st[6] < 0.0
+}

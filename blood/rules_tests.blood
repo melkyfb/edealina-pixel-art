@@ -1,0 +1,61 @@
+namespace edealina.game;
+
+test "all ground modes accelerate and steer" {
+    let st: [f64; 8] = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+    assert ground_step(mut st, 1u32, 0.05, 1.0, 1.0, 0u32) == 1u32
+    assert st[3] > 0.0
+    assert st[2] > 0.0
+    assert st[1] < 0.0
+}
+test "jump latches once and releases" {
+    let st: [f64; 3] = [0.0, 0.0, 0.0]
+    assert jump_step(mut st, 2u32, 0.05, 1u32) == 1u32
+    assert st[0] > 0.0
+    assert st[2] > 0.105
+}
+test "cat jumps and maintains positive lift" {
+    let st: [f64; 4] = [0.105, 0.0, 1.0, 0.0]
+    assert cat_step(mut st, 0.05, 1u32, 0.105) == 1u32
+    assert st[0] > 0.105
+    assert st[2] == 0.0
+}
+test "weather prioritizes snow and rain over wind" {
+    assert weather_code(73.0, 50.0) == 4u32
+    assert weather_code(61.0, 40.0) == 2u32
+    assert period_code(1380.0, 346.0, 1135.0) == 2u32
+}
+test "input group respects vehicle aliases" {
+    assert input_axis(0u32, 0u32) != input_axis(6u32, 0u32)
+    assert input_axis(0u32, 1u32) == input_axis(6u32, 1u32)
+}
+test "GPS projection origin remains local" {
+    let st: [f64; 2] = [99.0, 99.0]
+    assert project_local(mut st, -17.42315, -49.66484) == 1u32
+    assert st[0] == 0.0 && st[1] == 0.0
+}
+test "polygon holes are not solid and edge contact exists" {
+    // exterior count, x/z pairs, hole count, x/z pairs
+    let rings: [f64; 18] = [4.0,0.0,0.0,4.0,0.0,4.0,4.0,0.0,4.0,4.0,1.0,1.0,1.0,3.0,3.0,3.0,3.0,1.0]
+    assert polygon_solid(rings, 0.5, 0.5) == 1u32
+    assert polygon_solid(rings, 2.0, 2.0) == 0u32
+    let result: [f64; 3] = [0.0,0.0,0.0]
+    assert polygon_contact(mut result, rings, -0.1, 2.0, 0.16) == 1u32
+}
+
+test "camera drag wraps yaw and clamps pitch" {
+    let st: [f64;2] = [0.0,0.0]
+    assert camera_drag(mut st,80.0,-100.0) == 1u32
+    assert st[0] < 0.0 && st[1] > 0.0
+    assert camera_drag(mut st,10000.0,-10000.0) == 1u32
+    assert st[1] == 2.7
+}
+test "traffic sees player ahead, not far behind or outside lane" {
+    assert traffic_ahead(0.0,0.0,1.0,0.0,2.0,0.0,3.3,1.05) == 1u32
+    assert traffic_ahead(0.0,0.0,1.0,0.0,-1.0,0.0,3.3,1.05) == 0u32
+    assert traffic_ahead(0.0,0.0,1.0,0.0,2.0,2.0,3.3,1.05) == 0u32
+}
+test "virtual pose bounds and mode are enforced" {
+    assert pose_valid(254.0,125.0,-222.0,1000000.0,4u32) == 1u32
+    assert pose_valid(254.01,125.0,-222.0,0.0,4u32) == 0u32
+    assert pose_valid(1.0,0.0,0.0,0.0,5u32) == 0u32
+}

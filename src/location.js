@@ -6,6 +6,8 @@ const EDEALINA_LONG_UNITS = EDEALINA_UNITS_PER_DEG*Math.cos(EDEALINA_ORIGIN.lat*
 const EDEALINA_PROGRESS_KEY='edealina.game-progress.v1';
 function toGamePosition(latitude,longitude) {
     if(!Number.isFinite(latitude)||!Number.isFinite(longitude)||Math.abs(latitude)>90||Math.abs(longitude)>180) return null;
+    const rule=typeof window!=="undefined"?window.edealinaBlood?.project(latitude,longitude):null;
+    if(rule!=null)return rule.valid?{x:rule.x||0,z:rule.z||0}:null;
     const x=(longitude-EDEALINA_ORIGIN.lon)*EDEALINA_LONG_UNITS;
     const z=(EDEALINA_ORIGIN.lat-latitude)*EDEALINA_UNITS_PER_DEG;
     // The map represents the urban area, not the full municipality.

@@ -20,6 +20,9 @@ function readWeatherPreferences(storage){
 }
 
 function classifyWeather(code,wind){
+    const rule=typeof window!=="undefined"?window.edealinaBlood?.weather(code,wind):null;
+    if(rule!=null)return ["sunny","cloud","rain","fog","snow","wind","dust"][rule];
+
     if([45,48].includes(code))return "fog";
     if([71,73,75,77,85,86].includes(code))return "snow";
     if((code>=51&&code<=67)||(code>=80&&code<=82)||(code>=95&&code<=99))return "rain";
@@ -29,6 +32,9 @@ function classifyWeather(code,wind){
 }
 function auroraIntensity(time,weather){return time===2&&weather==="snow"?1:0;}
 function classifyTime(minutes,rise=360,set=1080){
+    const rule=typeof window!=="undefined"?window.edealinaBlood?.period(minutes,rise,set):null;
+    if(rule!=null)return rule;
+
     if(minutes>=rise-35&&minutes<rise+35)return 3;
     if(minutes>=set-45&&minutes<set+35)return 1;
     if(minutes>=rise+35&&minutes<set-45)return 0;

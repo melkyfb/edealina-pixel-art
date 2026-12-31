@@ -1,0 +1,137 @@
+namespace edealina.game;
+
+@export("ground_step")
+pub fn ground_step(mut st: [f64], mode: u32, dt: f64, gas: f64, steering: f64, space: u32) -> u32 {
+    if st.len() != 8 || mode < 1u32 || mode > 4u32 { return 0u32 }
+    let target: f64 = if mode == 1u32 && space != 0u32 { 0.0 } else if gas >= 0.0 {
+        gas * match mode { 2u32 => 2.4, 3u32 => 4.3, 4u32 => 5.2, _ => 6.0 }
+    } else {
+        gas * match mode { 2u32 => 1.0, 3u32 => 1.8, 4u32 => 2.2, _ => 3.0 }
+    }
+    let rate: f64 = if std.f64.abs(target) < 0.01 { 7.0 } else { 2.5 }
+    let response = 1.0 - std.f64.exp(-rate * dt)
+    st[3] += (target - st[3]) * response
+    let direction: f64 = if std.f64.abs(st[3]) > 0.15 && st[3] < 0.0 { -1.0 } else { 1.0 }
+    let turn_rate = steering * direction * (0.8 + 1.7 * std.num.clamp(std.f64.abs(st[3]) / 6.0, 0.0, 1.0))
+    st[2] += turn_rate * dt
+    let (s, c) = std.f64.sin_cos(st[2])
+    st[4] = -s * st[3]
+    st[5] = -c * st[3]
+    st[0] = std.num.clamp(st[0] + st[4] * dt, -254.0, 254.0)
+    st[1] = std.num.clamp(st[1] + st[5] * dt, -222.0, 222.0)
+    1u32
+}
+
+@export("jump_step")
+pub fn jump_step(mut st: [f64], mode: u32, dt: f64, space: u32) -> u32 {
+    if st.len() != 3 || (mode != 2u32 && mode != 3u32) { return 0u32 }
+    let duration: f64 = if mode == 2u32 { 0.8 } else { 0.55 }
+    let peak: f64 = if mode == 2u32 { 0.65 } else { 0.43 }
+    if dt > 0.0 {
+        if space != 0u32 && st[1] == 0.0 && st[0] <= 0.0 { st[0] = duration }
+        st[1] = if space != 0u32 { 1.0 } else { 0.0 }
+        st[0] = std.num.max(st[0] - dt, 0.0)
+    }
+    let phase = st[0] / duration
+    st[2] = 0.105 + 4.0 * peak * phase * (1.0 - phase)
+    1u32
+}
+
+@export("cat_step")
+pub fn cat_step(mut st: [f64], dt: f64, space: u32, support: f64) -> u32 {
+    if st.len() != 4 { return 0u32 }
+    let old_y = st[0]
+    st[0] = std.num.max(old_y, 0.105)
+    if dt > 0.0 {
+        if space != 0u32 && st[3] == 0.0 && st[2] != 0.0 {
+            st[2] = 0.0
+            st[1] = 8.2
+        }
+        st[3] = if space != 0u32 { 1.0 } else { 0.0 }
+        if st[2] == 0.0 {
+            st[1] -= 11.0 * dt
+            st[0] += st[1] * dt
+            if st[1] <= 0.0 && st[0] <= support && old_y >= support - 0.02 {
+                st[0] = support
+                st[2] = 1.0
+                st[1] = 0.0
+            } else if st[0] < 0.105 {
+                st[0] = 0.105
+                st[2] = 1.0
+                st[1] = 0.0
+            }
+        }
+    }
+    1u32
+}
+
+@export("weather_code")
+pub fn weather_code(code: f64, wind: f64) -> u32 {
+    if code == 45.0 || code == 48.0 { return 3u32 }
+    if code == 71.0 || code == 73.0 || code == 75.0 || code == 77.0 || code == 85.0 || code == 86.0 { return 4u32 }
+    if (code >= 51.0 && code <= 67.0) || (code >= 80.0 && code <= 82.0) || (code >= 95.0 && code <= 99.0) { return 2u32 }
+    if wind >= 28.0 { return 5u32 }
+    if code == 1.0 || code == 2.0 || code == 3.0 { return 1u32 }
+    0u32
+}
+
+@export("period_code")
+pub fn period_code(minutes: f64, rise: f64, set: f64) -> u32 {
+    if minutes >= rise - 35.0 && minutes < rise + 35.0 { return 3u32 }
+    if minutes >= set - 45.0 && minutes < set + 35.0 { return 1u32 }
+    if minutes >= rise + 35.0 && minutes < set - 45.0 { return 0u32 }
+    2u32
+}
+
+// Key codes: w,s,a,d,q,e,arrowup,arrowdown,arrowleft,arrowright,space.
+@export("input_axis")
+pub fn input_axis(key: u32, mode: u32) -> u32 {
+    if key > 9u32 { return 255u32 }
+    if mode == 0u32 {
+        return match key {
+            8u32 => 4u32,
+            9u32 => 5u32,
+            _ => key,
+        }
+    }
+    match key {
+        0u32 | 6u32 => 0u32,
+        1u32 | 7u32 => 1u32,
+        2u32 | 4u32 | 8u32 => 2u32,
+        _ => 3u32,
+    }
+}
+
+@export("project_local")
+pub fn project_local(mut st: [f64], lat: f64, lon: f64) -> u32 {
+    if st.len() != 2 || !(lat >= -90.0 && lat <= 90.0 && lon >= -180.0 && lon <= 180.0) { return 0u32 }
+    let longitude_units = 27830.0 * std.f64.cos(-17.42315 * 3.141592653589793 / 180.0)
+    let x = (lon + 49.66484) * longitude_units
+    let z = (-17.42315 - lat) * 27830.0
+    if std.f64.abs(x) > 254.000001 || std.f64.abs(z) > 222.000001 { return 0u32 }
+    st[0] = std.num.clamp(x, -254.0, 254.0)
+    st[1] = std.num.clamp(z, -222.0, 222.0)
+    1u32
+}
+
+@export("camera_drag")
+pub fn camera_drag(mut st: [f64], dx: f64, dy: f64) -> u32 {
+    if st.len() != 2 { return 0u32 }
+    let angle = st[0] - dx * 0.006
+    let (s,c) = std.f64.sin_cos(angle)
+    st[0] = std.f64.atan2(s,c)
+    st[1] = std.num.clamp(st[1] - dy * 0.006,-2.7,2.7)
+    1u32
+}
+@export("traffic_ahead")
+pub fn traffic_ahead(ax:f64,az:f64,dx:f64,dz:f64,x:f64,z:f64,range:f64,lane:f64) -> u32 {
+    let rx=x-ax
+    let rz=z-az
+    let front=rx*dx+rz*dz
+    let side=std.f64.abs(rx*dz-rz*dx)
+    if front > -0.55 && front < range && side < lane {1u32} else {0u32}
+}
+@export("pose_valid")
+pub fn pose_valid(x:f64,y:f64,z:f64,yaw:f64,mode:u32) -> u32 {
+    if x>=-254.0 && x<=254.0 && y>=0.0 && y<=125.0 && z>=-222.0 && z<=222.0 && yaw>=-1000000.0 && yaw<=1000000.0 && mode<=4u32 {1u32} else {0u32}
+}

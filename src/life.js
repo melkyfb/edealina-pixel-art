@@ -49,6 +49,8 @@ class CityLifeSim {
   a.t=t;this.place(a);
  }
  ahead(a,x,z,range=3.3,lane=1.05){
+  const rule=typeof window!=="undefined"?window.edealinaBlood?.ahead(a.x,a.z,a.dx,a.dz,x,z,range,lane):null;
+  if(rule!=null)return rule;
   const rx=x-a.x,rz=z-a.z,front=rx*a.dx+rz*a.dz,side=Math.abs(rx*a.dz-rz*a.dx);
   return front>-.55&&front<range&&side<lane;
  }

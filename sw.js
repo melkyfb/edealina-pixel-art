@@ -1,5 +1,5 @@
 /* Scoped, versioned app-shell cache. Never intercept GPS, weather, online rooms or other sites. */
-const REVISION='551d523375b14109ff16';
+const REVISION='e992402a4e3e9defd03f';
 const scope=new URL(self.registration.scope);
 const entry=new URL('index.html',scope).href;
 const prefix='edealina-shell:'+scope.pathname+':';

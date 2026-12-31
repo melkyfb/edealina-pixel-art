@@ -78,3 +78,6 @@ Use o seletor de personagem para escolher drone, Gol branco, cavalo, cachorro á
 
 ## Instalação no celular (PWA)
 Abra o jogo em HTTPS no Chrome/Edge para Android e escolha **Instalar app** ou **Adicionar à tela inicial** no menu. No iPhone, abra no Safari, toque em Compartilhar e em **Adicionar à Tela de Início**. O ícone usa a casinha original em versões PNG, inclusive adaptativa. Depois do primeiro carregamento completo, o modo solo pode funcionar offline; multiplayer e clima ao vivo precisam de conexão. A cache do service worker é limitada à pasta do jogo e aos arquivos públicos da instalação, não às chamadas de GPS/clima/multiplayer. A atualização usa a rede primeiro e mantém a última versão disponível para jogar sem internet. As preferências continuam no armazenamento local.
+
+## Regras do jogo em Blood (WASM)
+A build padrão compila os módulos de regras de `blood/` e usa Blood primeiro com fallback Rust/JS. Veja [arquitetura, testes e estágio de migração](blood/README.md). A renderização, orquestração de estado e infraestrutura web existentes são preservadas.

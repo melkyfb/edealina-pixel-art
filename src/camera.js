@@ -3,6 +3,8 @@
 "use strict";
 const resetLook=()=>({yaw:0,pitch:0});
 function dragLook(look,dx,dy){
+ const result=typeof window!=="undefined"?window.edealinaBlood?.camera(look.yaw,look.pitch,dx,dy):null;
+ if(result)return result;
  const angle=look.yaw-dx*.006;
  return {yaw:Math.atan2(Math.sin(angle),Math.cos(angle)),pitch:Math.max(-2.7,Math.min(2.7,look.pitch-dy*.006))};
 }

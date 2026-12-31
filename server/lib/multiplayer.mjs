@@ -1,4 +1,5 @@
 import {randomBytes,randomInt,createHash,createHmac} from "node:crypto";
+import {validPoseBounds} from "./blood-rules.mjs";
 export const CHAT_OPTIONS=Object.freeze(["Oi!","Tudo bem?","Vamos passear?","Até logo!","Que legal!","Bom dia!","Boa noite!","Obrigado!","Venha comigo!","Tchau!"]);
 const MODELS=new Set([0,1,2,3,4]),PLAZA={x:7,y:7,z:14,yaw:.14,mode:0};
 const ROOM_TTL=90,PLAYER_TTL=25000,CHAT_TTL=25000,MAX_PLAYERS=16,MAX_EVENTS=64,POLL_MS=750,CHAT_MS=3000;
@@ -24,7 +25,7 @@ function cleanAlias(value){
 function cleanPose(p){
  if(!exact(p,["x","y","z","yaw","mode"])||Object.keys(p).length!==5)return null;
  if(![p.x,p.y,p.z,p.yaw].every(Number.isFinite)||!MODELS.has(p.mode))return null;
- if(p.x< -254||p.x>254||p.z< -222||p.z>222||p.y<0||p.y>125||Math.abs(p.yaw)>1e6)return null;
+ if(!validPoseBounds(p.x,p.y,p.z,p.yaw,p.mode))return null;
  const round=n=>Math.round(n*1000)/1000;
  return {x:round(p.x),y:round(p.y),z:round(p.z),yaw:round(Math.atan2(Math.sin(p.yaw),Math.cos(p.yaw))),mode:p.mode};
 }

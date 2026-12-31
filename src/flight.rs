@@ -56,6 +56,8 @@ struct Building {
     min: Point,
     max: Point,
     rings: Vec<Vec<Point>>,
+    #[cfg(all(feature="blood-game",target_arch="wasm32"))]
+    packed: Vec<f64>,
     // Infinity for a house. Low landmark obstacles use their visible top Y.
     height: f64,
     bottom: f64,
@@ -78,7 +80,11 @@ impl Building {
                 max[a] = max[a].max(p[a]);
             }
         }
+        #[cfg(all(feature="blood-game",target_arch="wasm32"))]
+        let packed=rings.iter().flat_map(|ring| std::iter::once(ring.len() as f64).chain(ring.iter().flat_map(|p|p.iter().copied()))).collect();
         Some(Self {
+            #[cfg(all(feature="blood-game",target_arch="wasm32"))]
+            packed,
             min,
             max,
             rings,
@@ -202,16 +208,12 @@ impl Building {
         Some(b)
     }
     fn solid_at(&self, x: f64, z: f64) -> bool {
-        x >= self.min[0]
-            && x <= self.max[0]
-            && z >= self.min[1]
-            && z <= self.max[1]
-            && Self::contains_ring(&self.rings[0], x, z)
-            && !self
-                .rings
-                .iter()
-                .skip(1)
-                .any(|r| Self::contains_ring(r, x, z))
+        if x < self.min[0] || x > self.max[0] || z < self.min[1] || z > self.max[1] { return false; }
+        #[cfg(all(feature="blood-game",target_arch="wasm32"))] {
+            let hit=crate::blood_rules::blood_polygon_solid(self.packed.clone(),x,z);
+            if hit>=0 { return hit!=0; }
+        }
+        Self::contains_ring(&self.rings[0], x, z) && !self.rings.iter().skip(1).any(|r| Self::contains_ring(r, x, z))
     }
     fn top_at(&self, x: f64, z: f64) -> f64 {
         self.roof.as_ref().map_or(self.height, |r| r.top(x, z))
@@ -238,6 +240,10 @@ impl Building {
             || feet >= self.top_at(x, z) + CLEARANCE
         {
             return None;
+        }
+        #[cfg(all(feature="blood-game",target_arch="wasm32"))] {
+            let hit=crate::blood_rules::blood_polygon_contact(self.packed.clone(),x,z,radius);
+            if hit.len()==4 { return if hit[0]!=0. { Some((hit[1],[hit[2],hit[3]])) } else { None }; }
         }
         let solid = self.solid_at(x, z);
         let mut best: Option<(f64, Point)> = None;
@@ -749,20 +755,11 @@ impl Flight {
             let old_y = self.pose[1];
             let mut feet = CAR_Y;
             if self.mode == 2 || self.mode == 3 {
-                let (duration, peak) = if self.mode == 2 {
-                    (0.8, 0.65)
-                } else {
-                    (0.55, 0.43)
-                };
-                if dt > 0. {
-                    if space && !self.jump_pressed && self.jump_time <= 0. {
-                        self.jump_time = duration;
-                    }
-                    self.jump_pressed = space;
-                    self.jump_time = (self.jump_time - dt).max(0.);
-                }
-                let phase = self.jump_time / duration;
-                feet += 4. * peak * phase * (1. - phase);
+                let mut jump=[self.jump_time,self.jump_pressed as u8 as f64,0.];
+                crate::blood_rules::jump(&mut jump,self.mode,dt,space);
+                self.jump_time=jump[0];
+                self.jump_pressed=jump[1]!=0.;
+                feet=jump[2];
                 if self
                     .static_contact(self.mode, self.pose[0], self.pose[2], feet, None)
                     .is_some()
@@ -799,27 +796,9 @@ impl Flight {
                 }
             } else if self.mode == 4 {
                 let current = self.roof_support(self.pose[0], self.pose[2]);
-                feet = old_y.max(CAR_Y);
-                if dt > 0. {
-                    if space && !self.jump_pressed && self.cat_grounded {
-                        self.cat_grounded = false;
-                        self.cat_vy = 8.2;
-                    }
-                    self.jump_pressed = space;
-                    if !self.cat_grounded {
-                        self.cat_vy -= 11. * dt;
-                        feet += self.cat_vy * dt;
-                        if self.cat_vy <= 0. && feet <= current && old_y >= current - 0.02 {
-                            feet = current;
-                            self.cat_grounded = true;
-                            self.cat_vy = 0.;
-                        } else if feet < CAR_Y {
-                            feet = CAR_Y;
-                            self.cat_grounded = true;
-                            self.cat_vy = 0.;
-                        }
-                    }
-                }
+                let mut cat=[old_y,self.cat_vy,self.cat_grounded as u8 as f64,self.jump_pressed as u8 as f64];
+                crate::blood_rules::cat(&mut cat,dt,space,current);
+                feet=cat[0];self.cat_vy=cat[1];self.cat_grounded=cat[2]!=0.;self.jump_pressed=cat[3]!=0.;
                 if (feet - old_y).abs() > 1e-8
                     && self
                         .dynamic_contact(
@@ -836,44 +815,11 @@ impl Flight {
                     self.cat_grounded = false;
                 }
             }
-            let target = if self.mode == 1 && space {
-                0.
-            } else if gas >= 0. {
-                gas * match self.mode {
-                    2 => 2.4,
-                    3 => 4.3,
-                    4 => 5.2,
-                    _ => 6.0,
-                }
-            } else {
-                gas * match self.mode {
-                    2 => 1.0,
-                    3 => 1.8,
-                    4 => 2.2,
-                    _ => 3.0,
-                }
-            };
-            let response = if target.abs() < 0.01 {
-                1. - (-7. * dt).exp()
-            } else {
-                1. - (-2.5 * dt).exp()
-            };
-            self.car_speed += (target - self.car_speed) * response;
-            let direction = if self.car_speed.abs() > 0.15 {
-                self.car_speed.signum()
-            } else {
-                1.
-            };
-            let turn_rate =
-                steering * direction * (0.8 + 1.7 * (self.car_speed.abs() / 6.).clamp(0., 1.));
-            self.pose[3] += turn_rate * dt;
-            let (s, c) = self.pose[3].sin_cos();
-            let vx = -s * self.car_speed;
-            let vz = -c * self.car_speed;
-            let (mut nx, mut nz) = (
-                (self.pose[0] + vx * dt).clamp(-254., 254.),
-                (self.pose[2] + vz * dt).clamp(-222., 222.),
-            );
+            let mut ground=[self.pose[0],self.pose[2],self.pose[3],self.car_speed,0.,0.,0.,0.];
+            crate::blood_rules::ground(&mut ground,self.mode,dt,gas,steering,space);
+            self.pose[3]=ground[2];self.car_speed=ground[3];
+            let (vx,vz)=(ground[4],ground[5]);
+            let (mut nx,mut nz)=(ground[0],ground[1]);
             if self.mode == 1 {
                 if let Some((d, px, pz, _, half)) = self.nearest_road(nx, nz) {
                     let limit = (half - 0.43).max(0.42);

@@ -1,0 +1,66 @@
+namespace edealina.game;
+
+// Packed rings: point-count, x/z pairs, repeated. First exterior, rest holes.
+@export("polygon_solid")
+pub fn polygon_solid(rings: [f64], x: f64, z: f64) -> u32 {
+    let offset: u64 = 0
+    let is_outer = true
+    let solid = false
+    while offset < rings.len() {
+        let n = rings[offset].to_u64()
+        offset += 1
+        if n < 3 || n > (rings.len() - offset) / 2 { return 0u32 }
+        let inside = false
+        for i in 0..n {
+            let j = (i + 1) % n
+            let ax = rings[offset + 2 * i]
+            let az = rings[offset + 2 * i + 1]
+            let bx = rings[offset + 2 * j]
+            let bz = rings[offset + 2 * j + 1]
+            if (az > z) != (bz > z) && x < (bx - ax) * (z - az) / (bz - az) + ax {
+                inside = !inside
+            }
+        }
+        if is_outer { solid = inside } else if inside { return 0u32 }
+        is_outer = false
+        offset += n * 2
+    }
+    if solid { 1u32 } else { 0u32 }
+}
+
+@export("polygon_contact")
+pub fn polygon_contact(mut result: [f64], rings: [f64], x: f64, z: f64, radius: f64) -> u32 {
+    if result.len() != 3 { return 0u32 }
+    let offset: u64 = 0
+    let found = false
+    let best: f64 = 0.0
+    while offset < rings.len() {
+        let n = rings[offset].to_u64()
+        offset += 1
+        if n < 3 || n > (rings.len() - offset) / 2 { return 0u32 }
+        for i in 0..n {
+            let j = (i + 1) % n
+            let ax = rings[offset + 2 * i]
+            let az = rings[offset + 2 * i + 1]
+            let dx = rings[offset + 2 * j] - ax
+            let dz = rings[offset + 2 * j + 1] - az
+            let l2 = dx * dx + dz * dz
+            if l2 >= 0.000000000001 {
+                let t = std.num.clamp(((x - ax) * dx + (z - az) * dz) / l2, 0.0, 1.0)
+                let ex = x - (ax + t * dx)
+                let ez = z - (az + t * dz)
+                let dist = ex * ex + ez * ez
+                if !found || dist < best {
+                    best = dist
+                    found = true
+                    let l = std.f64.sqrt(l2)
+                    result[0] = dist
+                    result[1] = dx / l
+                    result[2] = dz / l
+                }
+            }
+        }
+        offset += n * 2
+    }
+    if found && (polygon_solid(rings, x, z) != 0u32 || best < radius * radius - 0.0000000001) { 1u32 } else { 0u32 }
+}

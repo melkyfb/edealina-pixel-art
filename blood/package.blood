@@ -4,5 +4,5 @@ Package {
  entry: "edealina.game.root"
  caps: []
  test_caps: []
- ffi: Ffi { symbols: ["game_root", "drone_step", "ground_step", "jump_step", "cat_step", "polygon_contact", "polygon_solid", "weather_code", "period_code", "input_axis", "project_local", "camera_drag", "traffic_ahead", "pose_valid", "world_query", "flight_op"] }
+ ffi: Ffi { symbols: ["game_root", "drone_step", "ground_step", "jump_step", "cat_step", "polygon_contact", "polygon_solid", "weather_code", "period_code", "input_axis", "project_local", "camera_drag", "traffic_ahead", "pose_valid", "world_query", "flight_op", "city_graph", "city_init", "city_tick", "ambient_pose"] }
 }

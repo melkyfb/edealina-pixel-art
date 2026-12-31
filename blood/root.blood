@@ -24,6 +24,11 @@ pub fn root(flag: u32) -> u32 {
         let flight: [f64;16] = [0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,1.0,0.0,0.0,0.0,0.0,0.0]
         let frame: [f64;11] = [0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0]
         let _ = flight_op(mut flight,mut frame,empty,empty,empty,0u32,empty)
+        let city: [f64;4] = [7128.0,0.0,0.0,0.0]
+        let _=city_graph(mut st,empty)
+        let _=city_init(mut city,empty,gps,0u32,0u32)
+        let _=ambient_pose(mut frame[0..4],0u32,0.0,0.0,0.0,0.0,1.1,0.0)
+        let _=city_tick(mut city,empty,0.0,0.0,0.0,0.0,0u32)
         let _ = world_query(mut st,empty,empty,empty,0u32,gps)
         let _ = project_local(mut gps,-17.42315,-49.66484)
     }

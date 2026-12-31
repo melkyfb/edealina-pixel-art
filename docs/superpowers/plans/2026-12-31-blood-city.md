@@ -1,0 +1,2 @@
+# Blood city simulation
+Move graph construction, deterministic seeded spawn and per-tick traffic/pedestrian behavior into Blood, leaving JS reference fallback and rendering/audio. Pack edges as eight floats and state as four header fields plus sixteen floats per actor. Retain actor object identities in JS. Test direct reference parity on synthetic and real roads including event timing and transitions; run all build/test gates, browser and PWA before publishing.

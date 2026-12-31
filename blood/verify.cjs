@@ -167,3 +167,53 @@ test('Blood Flight chains consecutive operations, without resynchronizing from R
   if(op===0)compare(q.slice(17,28),frame);
  }
 });
+test('Blood city builds the graph, spawns actors, and matches reference step/event sequence',()=>{
+ const {CityLifeSim}=require('../src/life.js'),map=require('../mapa.json');
+ const roads=map.roads,centers=[[2,0],[5,65],[-36,9],[87,16],[58,161],[0,0],[-40,-70],[100,100],[0,-105],[-110,45]],opts={cars:32,walkers:42};
+ const ref=new CityLifeSim(roads,centers,opts),w=make();
+ global.window=w;
+ try {
+  const got=new CityLifeSim(roads,centers,opts);
+  function check(){
+   compare([got.clock,got.seed],[ref.clock,ref.seed]);assert.equal(got.edges.length,ref.edges.length);
+   assert.equal(got.cars.length,ref.cars.length);assert.equal(got.walkers.length,ref.walkers.length);
+   for(const kind of ['cars','walkers'])for(let i=0;i<ref[kind].length;i++){
+    const a=got[kind][i],b=ref[kind][i];
+    compare([a.x,a.z,a.dx,a.dz,a.t,a.speed,a.desired,a.blocked,a.honkAt,a.greetAt,+a.near,a.pauseUntil||0,a.phase,a.phrase],[b.x,b.z,b.dx,b.dz,b.t,b.speed,b.desired,b.blocked,b.honkAt,b.greetAt,+b.near,b.pauseUntil||0,b.phase,b.phrase]);
+    assert.equal(got.edges.indexOf(a.edge),ref.edges.indexOf(b.edge));
+   }
+  }
+  check();assert.equal(w.edealinaBlood.diagnostics().calls.city_graph,1);assert.equal(w.edealinaBlood.diagnostics().calls.city_init,1);
+  for(let i=0;i<1600;i++){
+   const target=i%180<90?ref.cars[(i/180|0)%ref.cars.length]:ref.walkers[(i/180|0)%ref.walkers.length];
+   const p={x:target.x+target.dx*1.3,y:i%200<190?.1:20,z:target.z+target.dz*1.3,mode:i%200<190?2:0},dt=.05;
+   delete global.window;const a=ref.step(dt,p);global.window=w;const b=got.step(dt,p);
+   assert.deepEqual(b.map(e=>[e.type,e.text]),a.map(e=>[e.type,e.text]));try{check()}catch(e){console.error("step",i,p,"clock",got.clock,"seed",got.seed);for(const kind of ["cars","walkers"])for(let j=0;j<got[kind].length;j++){const c=got[kind][j],d=ref[kind][j];if(Math.hypot(c.x-d.x,c.z-d.z)>1e-8)console.error(kind,j,c,d)}throw e;}
+  }
+  assert.equal(w.edealinaBlood.diagnostics().calls.city_tick,1600);
+ } finally{delete global.window}
+});
+test('Blood ambient pet and bird trajectories match the renderer reference',()=>{
+ const w=make();
+ for(let i=0;i<2000;i++){
+  const clock=i*.053,phase=rand()*6.28,x=rand()*300-150,z=rand()*200-100,r=4+rand()*5,h=3+rand()*3;
+  const t=clock*.4+phase,p=w.edealinaBlood.ambient(0,clock,phase,x,z,1.1,0);
+  compare(Array.from(p),[x+Math.cos(t)*1.1,z+Math.sin(t)*1.1,0,0]);
+  const b=clock*.65+phase,q=w.edealinaBlood.ambient(1,clock,phase,x,z,r,h);
+  compare(Array.from(q),[x+Math.cos(b)*r,z+Math.sin(b)*r,h+Math.sin(b*3)*.5,Math.atan2(Math.sin(b),-Math.cos(b))]);
+ }
+});
+test('Blood city preserves actor identity and falls back safely if the compiled step is unavailable',()=>{
+ const {CityLifeSim}=require('../src/life.js');
+ const roads=[[0,0,0,-20,'Rua','residential'],[0,-20,20,-20,'Rua B','residential']];
+ const w=make();global.window=w;
+ try{
+  const sim=new CityLifeSim(roads,[],{cars:1,walkers:1}),car=sim.cars[0];
+  const p={x:car.x+car.dx*2.2,z:car.z+car.dz*2.2,y:.1,mode:1};
+  let honks=[];for(let i=0;i<40;i++)honks.push(...sim.step(.05,p).filter(e=>e.type==='honk'));
+  assert.equal(honks.length,1);assert.equal(honks[0].actor,car);assert.equal(car.speed,0);
+  w.bloodCityTick=()=>null;
+  const before=sim.clock;sim.step(.05,{x:200,z:200,y:1,mode:2});
+  assert.equal(sim.cars[0],car);assert.equal(sim.bloodEdges,null);assert.ok(sim.clock>before);assert.ok(car.speed>0);
+ }finally{delete global.window}
+});

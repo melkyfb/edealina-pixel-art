@@ -2,6 +2,20 @@
 class CityLifeSim {
  constructor(roads,places=[],opts={}){
   this.clock=0;this.seed=7128;this.graph=new Map;this.edges=[];this.cars=[];this.walkers=[];
+  const blood=typeof window!=='undefined'&&window.bloodCityInit?.(
+   roads.flatMap(([x,z,u,v,,kind])=>[x,z,u,v,kind==='primary'?4.4:3]),
+   places.length?places.flat():[0,0],opts.cars??32,opts.walkers??42);
+  if(blood){
+   this.bloodEdges=blood.edges;
+   for(let i=0;i<blood.edges.length;i+=8){
+    const [x,z,u,v,len,dx,dz,width]=blood.edges.subarray(i,i+8);
+    const edge={x,z,u,v,len,dx,dz,width,from:x+','+z,to:u+','+v,bloodIndex:this.edges.length};this.edges.push(edge);
+    if(!this.graph.has(edge.from))this.graph.set(edge.from,[]);this.graph.get(edge.from).push(edge);
+   }
+   const st=blood.state;for(let i=0;i<st[2];i++)this.cars.push({kind:'car'});
+   for(let i=0;i<st[3];i++)this.walkers.push({kind:'walker'});
+   this.applyBlood(st);return;
+  }
   const key=(x,z)=>x+','+z,limit=(x,z)=>Math.abs(x)<=254&&Math.abs(z)<=222;
   for(const [x,z,u,v,,kind] of roads){
    let len=Math.hypot(u-x,v-z);if(len<.7||!limit(x,z)||!limit(u,v))continue;
@@ -27,6 +41,18 @@ class CityLifeSim {
     (kind==='car'?this.cars:this.walkers).push(a);
    }
   }
+ }
+ applyBlood(st){
+  this.seed=st[0];this.clock=st[1];
+  const events=[],actors=[...this.cars,...this.walkers];
+  for(let j=0;j<actors.length;j++){
+   const a=actors[j],i=4+j*16;
+   a.edge=this.edges[st[i]];a.t=st[i+1];a.speed=st[i+2];a.desired=st[i+3];a.x=st[i+4];a.z=st[i+5];a.dx=st[i+6];a.dz=st[i+7];
+   a.blocked=st[i+8];a.honkAt=st[i+9];a.greetAt=st[i+10];a.near=!!st[i+11];a.phrase=st[i+12];a.phase=st[i+13];a.pauseUntil=st[i+14];
+   if(st[i+15]===1)events.push({type:'honk',actor:a,text:'Biiip!'});
+   else if(st[i+15]===2)events.push({type:'greet',actor:a,text:['Oi!','Olá!','Tudo bem?'][a.phrase]});
+  }
+  return events;
  }
  rand(){return (this.seed=this.seed*16807%2147483647)/2147483647}
  place(a){
@@ -55,6 +81,16 @@ class CityLifeSim {
   return front>-.55&&front<range&&side<lane;
  }
  step(dt,player){
+  if(this.bloodEdges&&typeof window!=='undefined'){
+   const state=new Float64Array(4+(this.cars.length+this.walkers.length)*16);
+   state.set([this.seed,this.clock,this.cars.length,this.walkers.length]);
+   for(const [j,a] of [...this.cars,...this.walkers].entries()){
+    state.set([a.edge.bloodIndex,a.t,a.speed,a.desired,a.x,a.z,a.dx,a.dz,a.blocked,a.honkAt,a.greetAt,+a.near,a.phrase,a.phase,a.pauseUntil||0,0],4+j*16);
+   }
+   const next=window.bloodCityTick?.(this.bloodEdges,state,dt,player);
+   if(next)return this.applyBlood(next);
+   this.bloodEdges=null;
+  }
   dt=Math.min(.06,Math.max(0,dt));this.clock+=dt;const events=[];
   const grounded=player.mode!==0&&player.y<1.1;
   for(const c of this.cars){
@@ -217,7 +253,8 @@ function createCityLife({T,scene,cam,roads,lowpoly,houseBounds,closestRoad,prote
    }
   }
   for(const a of animals){
-   const t=sim.clock*.40+a.phase,nx=a.cx+Math.cos(t)*1.1,nz=a.cz+Math.sin(t)*1.1;
+   const t=sim.clock*.40+a.phase,pose=window.edealinaBlood?.ambient(0,sim.clock,a.phase,a.cx,a.cz,1.1,0);
+   const nx=pose?pose[0]:a.cx+Math.cos(t)*1.1,nz=pose?pose[1]:a.cz+Math.sin(t)*1.1;
    if(free(nx,nz)&&Math.hypot(nx-player.x,nz-player.z)>(player.mode===0?0:.72)){
     const dx=nx-a.x,dz=nz-a.z;if(Math.hypot(dx,dz)>.00001)a.group.rotation.y=Math.atan2(-dx,-dz);a.x=nx;a.z=nz;
    }
@@ -225,8 +262,9 @@ function createCityLife({T,scene,cam,roads,lowpoly,houseBounds,closestRoad,prote
    a.legs.forEach((l,i)=>l.rotation.x=Math.sin(sim.clock*8+(i===0||i===3?0:Math.PI))*.4);a.tail.rotation.y=Math.sin(now*.008)*.35;
   }
   for(const b of birds){
-   const t=sim.clock*.65+b.phase,x=b.x+Math.cos(t)*b.radius,z=b.z+Math.sin(t)*b.radius;
-   b.group.position.set(x,b.height+Math.sin(t*3)*.5,z);b.group.rotation.y=Math.atan2(Math.sin(t),-Math.cos(t));b.group.visible=Math.hypot(x-player.x,z-player.z)<85;
+   const t=sim.clock*.65+b.phase,pose=window.edealinaBlood?.ambient(1,sim.clock,b.phase,b.x,b.z,b.radius,b.height);
+   const x=pose?pose[0]:b.x+Math.cos(t)*b.radius,z=pose?pose[1]:b.z+Math.sin(t)*b.radius;
+   b.group.position.set(x,pose?pose[2]:b.height+Math.sin(t*3)*.5,z);b.group.rotation.y=pose?pose[3]:Math.atan2(Math.sin(t),-Math.cos(t));b.group.visible=Math.hypot(x-player.x,z-player.z)<85;
    b.wings.forEach((w,i)=>w.rotation.z=Math.sin(now*.015+b.phase)*.72*(i?1:-1));
   }
  }

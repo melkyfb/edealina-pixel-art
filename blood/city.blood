@@ -1,0 +1,179 @@
+namespace edealina.game;
+
+// Roads [x,z,u,v,width], directed edges [x,z,u,v,len,dx,dz,width].
+@export("city_graph")
+pub fn city_graph(mut edges:[f64],roads:[f64])->u32 {
+    if roads.len()%5!=0 || edges.len()<roads.len()/5*16 {return 0u32}
+    let count:u64=0
+    for i in 0..roads.len()/5 {
+        let j=i*5
+        let x=roads[j];let z=roads[j+1];let u=roads[j+2];let v=roads[j+3]
+        let len=std.f64.sqrt((u-x)*(u-x)+(v-z)*(v-z))
+        if len<0.7 || std.f64.abs(x)>254.0 || std.f64.abs(u)>254.0 || std.f64.abs(z)>222.0 || std.f64.abs(v)>222.0 {continue}
+        for dir in 0..2 {
+            let k=count*8
+            edges[k]=if dir==0 {x} else {u};edges[k+1]=if dir==0 {z} else {v}
+            edges[k+2]=if dir==0 {u} else {x};edges[k+3]=if dir==0 {v} else {z}
+            edges[k+4]=len;edges[k+5]=(edges[k+2]-edges[k])/len;edges[k+6]=(edges[k+3]-edges[k+1])/len;edges[k+7]=roads[j+4]
+            count+=1
+        }
+    }
+    count.to_u32()
+}
+// Header: seed, clock, car count, walker count. 16 fields per actor:
+// edge,t,speed,desired,x,z,dx,dz,blocked,honkAt,greetAt,near,phrase,phase,pauseUntil,event.
+priv fn city_rand(mut s:[f64])->f64 {
+    s[0]=((s[0].to_u64()*16807)%2147483647).to_f64()
+    s[0]/2147483647.0
+}
+priv fn city_place(mut s:[f64],edges:[f64],i:u64,car:bool) {
+    let e=s[i].to_u64()*8
+    let side=if car {edges[e+7]*0.24} else {edges[e+7]*0.5+0.73}
+    s[i+4]=edges[e]+edges[e+5]*s[i+1]-edges[e+6]*side
+    s[i+5]=edges[e+1]+edges[e+6]*s[i+1]+edges[e+5]*side
+    s[i+6]=edges[e+5];s[i+7]=edges[e+6]
+}
+priv fn used(s:[f64],start:u64,end:u64,edge:u64)->bool {
+    for i in start..end {if s[4+i*16].to_u64()==edge {return true}}
+    false
+}
+priv fn pool_member(s:[f64],edges:[f64],edge:u64,start:u64,end:u64,local:bool,cx:f64,cz:f64,r:f64)->bool {
+    let e=edge*8
+    if edges[e+4]<=5.0 || used(s,start,end,edge) {return false}
+    if !local {return true}
+    let dx=(edges[e]+edges[e+2])*0.5-cx
+    let dz=(edges[e+1]+edges[e+3])*0.5-cz
+    std.f64.sqrt(dx*dx+dz*dz)<r
+}
+@export("city_init")
+pub fn city_init(mut s:[f64],edges:[f64],centers:[f64],cars:u32,walkers:u32)->u32 {
+    if edges.len()%8!=0||centers.len()<2||centers.len()%2!=0||s.len()<4+(cars.to_u64()+walkers.to_u64())*16 {return 0u32}
+    s[0]=7128.0;s[1]=0.0;s[2]=0.0;s[3]=0.0
+    let total:u64=0
+    let ec=edges.len()/8
+    for kind in 0..2 {
+        let count=if kind==0 {cars.to_u64()} else {walkers.to_u64()}
+        let start=total
+        for i in 0..count {
+            let c=(i%(centers.len()/2))*2
+            let cx=centers[c];let cz=centers[c+1]
+            let r=if i.to_f64()<count.to_f64()*0.65 {32.0} else {90.0}
+            let local=true
+            let n:u64=0
+            for e in 0..ec {if pool_member(s,edges,e,start,total,local,cx,cz,r) {n+=1}}
+            if n==0 {
+                local=false
+                for e in 0..ec {if pool_member(s,edges,e,start,total,local,cx,cz,r) {n+=1}}
+            }
+            if n==0 {break}
+            let pick=std.f64.floor(city_rand(mut s)*n.to_f64()).to_u64()
+            let k:u64=0
+            let edge:u64=0
+            for e in 0..ec {
+                if pool_member(s,edges,e,start,total,local,cx,cz,r) {
+                    if k==pick {edge=e;break}
+                    k+=1
+                }
+            }
+            let at=4+16*total
+            for j in 0..16 {s[at+j]=0.0}
+            s[at]=edge.to_f64()
+            s[at+1]=edges[edge*8+4]*(0.18+city_rand(mut s)*0.62)
+            let rnd=city_rand(mut s)
+            s[at+3]=if kind==0 {2.1+rnd*1.4} else {0.38+rnd*0.28}
+            s[at+12]=(i%3).to_f64()
+            s[at+13]=city_rand(mut s)*6.28
+            city_place(mut s,edges,at,kind==0)
+            total+=1
+        }
+        s[2+kind]=(total-start).to_f64()
+    }
+    1u32
+}
+priv fn following(edges:[f64],i:u64,previous:u64,avoid_back:bool)->bool {
+    let e=i*8;let p=previous*8
+    edges[e]==edges[p+2]&&edges[e+1]==edges[p+3]&&(!avoid_back||edges[e+2]!=edges[p]||edges[e+3]!=edges[p+1])
+}
+priv fn city_move(mut s:[f64],edges:[f64],i:u64,dt:f64,car:bool) {
+    let prev=s[i].to_u64()
+    let t=s[i+1]+s[i+2]*dt
+    let len=edges[prev*8+4]
+    if t>=len {
+        let avoid=true
+        let count:u64=0
+        for j in 0..edges.len()/8 {if following(edges,j,prev,avoid) {count+=1}}
+        if count==0 {
+            avoid=false
+            for j in 0..edges.len()/8 {if following(edges,j,prev,avoid) {count+=1}}
+        }
+        if count>0 {
+            let pick=std.f64.floor(city_rand(mut s)*count.to_f64()).to_u64()
+            let k:u64=0
+            for j in 0..edges.len()/8 {
+                if following(edges,j,prev,avoid) {
+                    if k==pick {
+                        s[i]=j.to_f64();t=std.num.min(edges[j*8+4],t-len);break
+                    }
+                    k+=1
+                }
+            }
+        } else {t=len}
+    }
+    s[i+1]=t
+    city_place(mut s,edges,i,car)
+}
+priv fn city_ahead(s:[f64],i:u64,x:f64,z:f64,range:f64,lane:f64)->bool {
+    let rx=x-s[i+4];let rz=z-s[i+5]
+    let front=rx*s[i+6]+rz*s[i+7];let side=std.f64.abs(rx*s[i+7]-rz*s[i+6])
+    front> -0.55 && front<range && side<lane
+}
+@export("city_tick")
+pub fn city_tick(mut s:[f64],edges:[f64],dt0:f64,x:f64,y:f64,z:f64,mode:u32)->u32 {
+    if s.len()<4||edges.len()%8!=0 {return 0u32}
+    let cars=s[2].to_u64();let walkers=s[3].to_u64()
+    if cars+walkers>(s.len()-4)/16 {return 0u32}
+    let dt=std.num.clamp(dt0,0.0,0.06)
+    s[1]+=dt
+    let grounded=mode!=0u32&&y<1.1
+    for j in 0..cars {
+        let i=4+j*16
+        s[i+15]=0.0
+        let by_player=grounded&&city_ahead(s,i,x,z,3.3,1.05)
+        let by_car=false
+        for k in 0..cars {
+            let other=4+k*16
+            if k!=j && city_ahead(s,i,s[other+4],s[other+5],2.55,0.85)&&s[i+6]*s[other+6]+s[i+7]*s[other+7]>0.3 {
+                by_car=true;break
+            }
+        }
+        s[i+2]=if by_player||by_car {0.0} else {s[i+3]}
+        s[i+8]=if by_player {s[i+8]+dt} else {0.0}
+        if s[i+8]>0.65 && s[1]>=s[i+9] {s[i+9]=s[1]+6.0;s[i+15]=1.0}
+        city_move(mut s,edges,i,dt,true)
+    }
+    for j in cars..cars+walkers {
+        let i=4+j*16
+        s[i+15]=0.0
+        let dx=x-s[i+4];let dz=z-s[i+5]
+        let distance=std.f64.sqrt(dx*dx+dz*dz);let near=y<2.5&&distance<5.3
+        if !near&&distance>7.0 {s[i+11]=0.0}
+        if near&&s[i+11]==0.0&&s[1]>=s[i+10] {
+            s[i+11]=1.0;s[i+10]=s[1]+12.0;s[i+14]=s[1]+1.6;s[i+15]=2.0
+        }
+        s[i+2]=if s[1]<s[i+14]||near&&distance<1.4 {0.0} else {s[i+3]}
+        city_move(mut s,edges,i,dt,false)
+    }
+    1u32
+}
+
+// Candidate orbit. Host retains mesh animation and collision clearance checks.
+@export("ambient_pose")
+pub fn ambient_pose(mut out:[f64],kind:u32,clock:f64,phase:f64,x:f64,z:f64,r:f64,h:f64)->u32 {
+    if out.len()!=4||kind>1u32 {return 0u32}
+    let t=clock*(if kind==0u32 {0.4} else {0.65})+phase
+    let (s,c)=std.f64.sin_cos(t)
+    out[0]=x+c*r;out[1]=z+s*r
+    out[2]=if kind==0u32 {0.0} else {h+std.f64.sin(t*3.0)*0.5}
+    out[3]=if kind==0u32 {0.0} else {std.f64.atan2(s,-c)}
+    1u32
+}

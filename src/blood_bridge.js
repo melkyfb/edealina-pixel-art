@@ -4,7 +4,7 @@
 'use strict';
 let e=null,buf=0,out=0,counts=Object.create(null),status='blood';
 function mark(value){status=value;root.document?.documentElement?.setAttribute('data-game-engine',value);}
-function failed(err){if(e||status==='blood')console.warn('Blood unavailable; using reference rules',err);e=null;mark('rust-js-fallback');root.document?.documentElement?.setAttribute('data-flight-engine','rust-js-fallback');}
+function failed(err){if(e||status==='blood')console.warn('Blood unavailable; using reference rules',err);e=null;mark('rust-js-fallback');root.document?.documentElement?.setAttribute('data-flight-engine','rust-js-fallback');root.document?.documentElement?.setAttribute('data-city-engine','js-fallback');}
 try{
  const bytes=Uint8Array.from(atob('__BLOOD_GAME_WASM__'),c=>c.charCodeAt(0));
  const m=new WebAssembly.Module(bytes);
@@ -81,6 +81,41 @@ root.bloodFlight=(op,values,args)=>{
   return result;
  },new Float64Array(0));
 };
+let cityEdgePtr=0,cityDataPtr=0,cityStatePtr=0,cityCachedEdges=null,cityActive=false;
+function cityBuffers(k){
+ if(!cityEdgePtr){cityEdgePtr=k.blood_alloc(32768*8,16)>>>0;cityDataPtr=k.blood_alloc(8192*8,16)>>>0;cityStatePtr=k.blood_alloc(8192*8,16)>>>0;}
+ if(!cityEdgePtr||!cityDataPtr||!cityStatePtr)throw Error('Blood city allocation');
+}
+root.bloodCityInit=(roads,centers,cars,walkers)=>{
+ if(roads.length%5||roads.length>8192||roads.length/5*16>32768||centers.length>8192||centers.length%2||cars<0||walkers<0||!Number.isInteger(cars)||!Number.isInteger(walkers)||cars+walkers>256||!roads.every(Number.isFinite)||!centers.every(Number.isFinite))return null;
+ const packed=run('city_graph',k=>{
+  cityBuffers(k);new Float64Array(k.memory.buffer,cityDataPtr,roads.length).set(roads);
+  const n=k.city_graph(cityEdgePtr,roads.length/5*16,cityDataPtr,roads.length);
+  if(n>roads.length/5*2)throw Error('Blood city graph rejected');
+  const v=new Float64Array(new Float64Array(k.memory.buffer,cityEdgePtr,n*8));cityCachedEdges=v;return v;
+ },null);
+ if(!packed)return null;
+ return run('city_init',k=>{
+  new Float64Array(k.memory.buffer,cityDataPtr,centers.length).set(centers);
+  const n=4+(cars+walkers)*16;
+  if(k.city_init(cityStatePtr,n,cityEdgePtr,packed.length,cityDataPtr,centers.length,cars,walkers)!==1)throw Error('Blood city init rejected');
+  const st=new Float64Array(k.memory.buffer,cityStatePtr,n),used=4+(st[2]+st[3])*16;
+  if(used>n||!Number.isInteger(used))throw Error('Blood city state size');
+  return {edges:packed,state:new Float64Array(st.slice(0,used))};
+ },null);
+};
+root.bloodCityTick=(edges,state,dt,p)=>{
+ if(!edges||edges.length>32768||state.length>8192||state.length<4||![dt,p.x,p.y,p.z,p.mode].every(Number.isFinite))return null;
+ return run('city_tick',k=>{
+  cityBuffers(k);if(cityCachedEdges!==edges){new Float64Array(k.memory.buffer,cityEdgePtr,edges.length).set(edges);cityCachedEdges=edges;}
+  new Float64Array(k.memory.buffer,cityStatePtr,state.length).set(state);
+  if(k.city_tick(cityStatePtr,state.length,cityEdgePtr,edges.length,dt,p.x,p.y,p.z,p.mode)!==1)throw Error('Blood city tick invalid');
+  const v=new Float64Array(new Float64Array(k.memory.buffer,cityStatePtr,state.length));
+  if(!v.every(Number.isFinite))throw Error('Blood city nonfinite output');
+  if(!cityActive){root.document?.documentElement?.setAttribute('data-city-engine','blood');cityActive=true;}
+  return v;
+ },null);
+};
 root.experimentalDroneStep=(s,dt,t,f,b,v)=>state('drone_step',s,[dt,t,f,b,v]);
 root.bloodGroundStep=(s,m,dt,g,t,space)=>state('ground_step',s,[m,dt,g,t,space]);
 root.bloodJumpStep=(s,m,dt,space)=>state('jump_step',s,[m,dt,space]);
@@ -88,6 +123,10 @@ root.bloodCatStep=(s,dt,space,support)=>state('cat_step',s,[dt,space,support]);
 root.bloodPolygonSolid=(r,x,z)=>geometry('polygon_solid',r,x,z);
 root.bloodPolygonContact=(r,x,z,rad)=>geometry('polygon_contact',r,x,z,rad);
 root.edealinaBlood={
+ ambient:(kind,clock,phase,x,z,r,h)=>run('ambient_pose',k=>{
+  if(k.ambient_pose(out,4,kind,clock,phase,x,z,r,h)!==1)throw Error('Blood ambient pose invalid');
+  return new Float64Array(new Float64Array(k.memory.buffer,out,4));
+ },null),
  weather:(code,wind)=>run('weather_code',k=>k.weather_code(code,wind),null),
  period:(min,rise,set)=>run('period_code',k=>k.period_code(min,rise,set),null),
  axis:(key,mode)=>run('input_axis',k=>k.input_axis(key,mode),null),

@@ -300,7 +300,26 @@ const sun=new T.DirectionalLight,ambient=new T.HemisphereLight(0xffeeef,0xe4bdb1
 scene.add(sun,ambient);lit.flatShading=true;r.shadowMap.enabled=true;r.shadowMap.autoUpdate=false;sun.castShadow=true
 Object.assign(sun.shadow.camera,{left:-300,right:300,top:300,bottom:-300,far:900});sun.shadow.camera.updateProjectionMatrix();sun.shadow.mapSize.set(2048,2048);sun.shadow.bias=-.00035
 scene.fog=new T.FogExp2(0xffbf98,.005)
-let sky=new T.Mesh(new T.SphereGeometry(425,32,24),new T.ShaderMaterial({side:T.BackSide,uniforms:{topC:{value:new T.Color},low:{value:scene.fog.color},sunAmt:{value:1},sunDir:{value:new T.Vector3(-.29,.13,-1)}},vertexShader:'varying vec3 p;void main(){p=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',fragmentShader:`varying vec3 p;uniform vec3 topC,low,sunDir;uniform float sunAmt;void main(){vec3 v=normalize(p);float d=distance(v,normalize(sunDir));gl_FragColor=vec4(mix(low,topC,smoothstep(-.04,.52,v.y))+vec3(1.,.76,.37)*sunAmt*(1.-smoothstep(.068,.07,d)+.34*exp(-7.*d)),1.);
+let sky=new T.Mesh(new T.SphereGeometry(425,32,24),new T.ShaderMaterial({side:T.BackSide,uniforms:{topC:{value:new T.Color},low:{value:scene.fog.color},sunAmt:{value:1},aurora:{value:0},skyTime:{value:0},sunDir:{value:new T.Vector3(-.29,.13,-1)}},vertexShader:'varying vec3 p;void main(){p=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',fragmentShader:`varying vec3 p;uniform vec3 topC,low,sunDir;uniform float sunAmt,aurora,skyTime;
+float curtain(float a,float e,float base,float phase){
+ float wave=base+.065*sin(a*3.+phase)+.034*sin(a*7.-phase)+.012*sin(a*15.+phase);
+ float h=e-wave;
+ float fold=.58+.42*sin(a*21.+sin(a*9.+phase)*2.7);
+ float rays=.68+.32*sin(a*99.+sin(a*38.+phase)*3.);
+ return smoothstep(-.025,0.,h)*exp(-max(0.,h)*8.)*(1.-smoothstep(.07,.32,h))*fold*rays;
+}
+void main(){
+ vec3 v=normalize(p);float d=distance(v,normalize(sunDir));
+ vec3 col=mix(low,topC,smoothstep(-.04,.52,v.y))+vec3(1.,.76,.37)*sunAmt*(1.-smoothstep(.068,.07,d)+.34*exp(-7.*d));
+ if(aurora>.5){
+  float a=atan(v.z,v.x),e=asin(clamp(v.y,-1.,1.)),t=skyTime*.10;
+  vec3 dark=mix(vec3(.014,.027,.065),vec3(.002,.007,.026),smoothstep(0.,.6,e));
+  col=mix(col,dark,smoothstep(-.045,.18,e));
+  float light=curtain(a,e,.19,t),high=curtain(a+.7,e,.42,t+.8),back=curtain(a-.3,e,.29,-t+2.);
+  col+=light*vec3(.025,.98,.33)*.75+high*vec3(.36,.12,.92)*.48+back*vec3(.025,.44,.68)*.50;
+  col+=vec3(.01,.045,.035)*exp(-pow((e-.27)*4.,2.));
+ }
+ gl_FragColor=vec4(col,1.);
 #include <colorspace_fragment>
 }`}))
 scene.add(sky);let lamp=new T.PointLight(0xffb044,0,23);lamp.position.set(0,6,5);scene.add(lamp)
@@ -311,6 +330,7 @@ function time(i){sky.material.uniforms.sunAmt.value=i===2?.14:1;sky.material.uni
 }
 time(1)
 const weather=createEdealinaWeather({T,scene,cam,renderer:r,setLight:time,sky,sun,ambient});
+const updateLook=installEdealinaLook(view,T,cam);
 let drone=new T.Group,props=[]
 scene.add(drone)
 function part(x,y,z,w,h,d,c,g=cube){
@@ -464,6 +484,7 @@ function frame(now){
   let dist=Math.max(y<3?4.6:9,(y<3?3.4:6.5)/cam.aspect);drone.position.set(x,y-Math.max(0,y-25)*.004*dist*2.25+.065*Math.sin(now*.003),z);drone.rotation.set((vz*c+vx*s)*.008,yaw,-(vx*c-vz*s)*.009,'YXZ');props.forEach(p=>p.rotation.y=now*.035)
   cam.position.set(x+s*dist,y+dist*.69,z+c*dist);cam.rotation.set(-.367-Math.max(0,y-25)*.004,yaw,0,'YXZ')
  }
+ updateLook();
  sky.position.copy(cam.position)
  cityLife.update(dt,now,{x,y,z,mode});multiplayer.update(dt,now,state);weather.update(dt,now);
  mini();r.render(scene,cam);requestAnimationFrame(frame)

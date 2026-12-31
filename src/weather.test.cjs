@@ -32,3 +32,9 @@ test('versioned preferences validate values and fail safely if storage is blocke
   assert.deepEqual(readWeatherPreferences(corrupt),{timeMode:'auto',weatherMode:'auto'});
   assert.deepEqual(readWeatherPreferences({getItem(){throw Error('blocked');}}),{timeMode:'auto',weatherMode:'auto'});
 });
+
+test('aurora appears exactly for snow at night, including simulated weather',()=>{
+  const {auroraIntensity}=require('./weather.js');
+  for(const time of [0,1,2,3])for(const condition of ['sunny','cloud','rain','fog','snow','wind','dust'])
+    assert.equal(typeof auroraIntensity==='function'?auroraIntensity(time,condition):0,time===2&&condition==='snow'?1:0);
+});

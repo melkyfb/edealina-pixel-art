@@ -22,7 +22,7 @@ html='''<!doctype html><html lang="pt-BR"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Edealina</title><style>'''+read("src/style.css")+'''</style></head>
 <body><script>'''+read("three.min.js")+'''
-</script><script>'''+read("assets/gltf-loader.js")+'''</script><script>'''+life+'''</script><script>'''+read("src/weather.js")+'''</script><script>'''+read("src/location.js")+'''</script><script>'''+read("src/pets.js")+'''</script><script>'''+multiplayer+'''</script><script>'''+scene+'''</script>
+</script><script>'''+read("assets/gltf-loader.js")+'''</script><script>'''+life+'''</script><script>'''+read("src/weather.js")+'''</script><script>'''+read("src/camera.js")+'''</script><script>'''+read("src/location.js")+'''</script><script>'''+read("src/pets.js")+'''</script><script>'''+multiplayer+'''</script><script>'''+scene+'''</script>
 <script>'''+read("target/web/edealina.js")+'''
 </script><script>
 wasm_bindgen({module_or_path:Uint8Array.from(atob("'''+wasm+'''"), c=>c.charCodeAt(0))})

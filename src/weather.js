@@ -27,6 +27,7 @@ function classifyWeather(code,wind){
     if([1,2,3].includes(code))return "cloud";
     return "sunny";
 }
+function auroraIntensity(time,weather){return time===2&&weather==="snow"?1:0;}
 function classifyTime(minutes,rise=360,set=1080){
     if(minutes>=rise-35&&minutes<rise+35)return 3;
     if(minutes>=set-45&&minutes<set+35)return 1;
@@ -78,6 +79,7 @@ function createEdealinaWeather({T,scene,cam,renderer,setLight,sky,sun,ambient}){
         const nextWeather=weatherMode==="auto"?(actual?classifyWeather(actual.current.weather_code,actual.current.wind_speed_10m):"sunny"):weatherMode;
         if(nextTime===activeTime&&nextWeather===activeWeather)return;
         activeTime=nextTime;activeWeather=nextWeather;setLight(nextTime);
+        sky.material.uniforms.aurora.value=auroraIntensity(nextTime,nextWeather);
         localFog=scene.fog?.color?.clone();localSky=sky?.material?.uniforms?.topC?.value?.clone();
         sunStrength=sun?.intensity??1;ambientStrength=ambient?.intensity??1;
         const w=tint[nextWeather];
@@ -140,6 +142,7 @@ function createEdealinaWeather({T,scene,cam,renderer,setLight,sky,sun,ambient}){
         }catch(_){failed=true;}finally{clearTimeout(timer);clock=localClock();apply();ui();}
     }
     function update(dt,now){
+        sky.material.uniforms.skyTime.value=now*.001;
         if(now>=nextUi){
             nextUi=now+1000;clock=localClock();apply();ui();
             // One light request per ten minutes, with retry and no automatic position access.
@@ -168,6 +171,6 @@ function createEdealinaWeather({T,scene,cam,renderer,setLight,sky,sun,ambient}){
     apply();ui();refresh();
     return {update,setManualTime};
 }
-if(typeof module!=="undefined"&&module.exports)module.exports={classifyWeather,classifyTime,localClock,readWeatherPreferences,WEATHER_URL};
+if(typeof module!=="undefined"&&module.exports)module.exports={classifyWeather,classifyTime,auroraIntensity,localClock,readWeatherPreferences,WEATHER_URL};
 if(typeof window!=="undefined")window.createEdealinaWeather=createEdealinaWeather;
 })();

@@ -351,6 +351,30 @@ impl Default for Flight {
     }
 }
 impl Flight {
+    #[cfg(any(test,all(feature="blood-game",target_arch="wasm32")))]
+    fn snapshot(&self)->Vec<f64>{
+        vec![self.pose[0],self.pose[1],self.pose[2],self.pose[3],
+            self.speed[0],self.speed[1],self.speed[2],self.speed[3],self.mode as f64,
+            self.cat_vy,self.cat_grounded as u8 as f64,self.car_speed,self.jump_time,
+            self.jump_pressed as u8 as f64,self.horse_safe_ground[0],self.horse_safe_ground[1]]
+    }
+    #[cfg(all(feature="blood-game",target_arch="wasm32"))]
+    fn blood_op(&mut self,op:u32,args:Vec<f64>)->Option<(u32,Vec<f64>)>{
+        let result=crate::blood_rules::blood_flight(op,self.snapshot(),args);
+        if result.len()!=28||!result.iter().all(|x|x.is_finite()){return None;}
+        let code=result[0] as u32;
+        if code==3{return Some((code,Vec::new()));}
+        if code!=1&&code!=2{return None;}
+        self.pose.copy_from_slice(&result[1..5]);
+        self.speed.copy_from_slice(&result[5..9]);
+        self.mode=result[9] as u8;
+        self.cat_vy=result[10];self.cat_grounded=result[11]!=0.;
+        self.car_speed=result[12];self.jump_time=result[13];self.jump_pressed=result[14]!=0.;
+        self.horse_safe_ground.copy_from_slice(&result[15..17]);
+        if op!=0{self.keys.clear();}
+        Some((code,result[17..28].to_vec()))
+    }
+
     fn nearest_road(&self, x: f64, z: f64) -> Option<(f64, f64, f64, f64, f64)> {
         #[cfg(all(feature="blood-game",target_arch="wasm32"))] {
             let q=crate::blood_rules::blood_world_query(1,vec![x,z]);
@@ -730,6 +754,8 @@ impl Flight {
         self.horse_safe_ground = [self.pose[0], self.pose[2]];
     }
     pub fn set_mode(&mut self, mode: u8) {
+        #[cfg(all(feature="blood-game",target_arch="wasm32"))]
+        if self.blood_op(1,vec![mode as f64]).is_some(){return;}
         if self.mode == mode || mode > 4 {
             return;
         }
@@ -746,6 +772,8 @@ impl Flight {
         }
     }
     pub fn go(&mut self, i: usize) {
+        #[cfg(all(feature="blood-game",target_arch="wasm32"))]
+        if self.blood_op(2,vec![i as f64]).is_some(){return;}
         self.pose = PLACES[i].1;
         self.jump_time = 0.;
         self.jump_pressed = false;
@@ -760,6 +788,8 @@ impl Flight {
     }
     /// Restore only bounded game state; never restore old inputs or velocities.
     pub fn restore(&mut self, x: f64, z: f64, y: f64, yaw: f64, mode: u8) -> bool {
+        #[cfg(all(feature="blood-game",target_arch="wasm32"))]
+        if let Some((code,_))=self.blood_op(3,vec![x,z,y,yaw,mode as f64]){return code==1;}
         if ![x, z, y, yaw].iter().all(|n| n.is_finite())
             || x.abs() > 254.
             || z.abs() > 222.
@@ -795,6 +825,11 @@ impl Flight {
         true
     }
     pub fn step(&mut self, dt: f64) -> Vec<f64> {
+        #[cfg(all(feature="blood-game",target_arch="wasm32"))] {
+            let mut args=vec![dt];
+            args.extend(["w","s","a","d","q","e","arrowup","arrowdown","arrowleft","arrowright"," "].iter().map(|k|self.keys.contains(*k) as u8 as f64));
+            if let Some((1,frame))=self.blood_op(0,args){return frame;}
+        }
         let dt = dt.clamp(0., 0.06);
         let k = |s: &str| if self.keys.contains(s) { 1.0_f64 } else { 0. };
         if self.mode != 0 {
@@ -1013,6 +1048,40 @@ mod tests {
                 cases.push((5,vec![mode as f64,x,z,nx,nz,y,py],vec![a,b]));
             }
         }
+        std::fs::write(path,serde_json::to_vec(&serde_json::json!({"world":world,"dynamic":dynamic,"roads":roads,"cases":cases})).unwrap()).unwrap();
+    }
+    #[test]
+    fn blood_flight_reference_fixtures(){
+        let Ok(path)=std::env::var("BLOOD_FLIGHT_FIXTURES") else {return};
+        let mut f=Flight::default();
+        f.set_obstacles(vec![7.,14.,1.,2.,0.4,0.1,1.3,25.,25.,2.,1.,0.3,0.4,2.]);
+        let mut world=vec![];for b in &f.buildings {b.pack_world(&mut world);}
+        let mut dynamic=vec![];for b in &f.dynamic {b.pack_world(&mut dynamic);}
+        let roads:Vec<_>=f.roads.iter().flat_map(|r|[r.x,r.z,r.u,r.v,r.width]).collect();
+        let mut cases=vec![];
+        let mut seed=747u32;
+        let mut rnd=||{seed=seed.wrapping_mul(1664525).wrapping_add(1013904223);seed as f64/4294967296.};
+        let keys=["w","s","a","d","q","e","arrowup","arrowdown","arrowleft","arrowright"," "];
+        for mode in 0..5 {
+            for dest in 0..8 {
+                let before=f.snapshot();let code=if f.mode==mode {3}else{1};
+                f.set_mode(mode);cases.push((1,vec![mode as f64],before,code,f.snapshot(),vec![]));
+                let before=f.snapshot();f.go(dest);cases.push((2,vec![dest as f64],before,1,f.snapshot(),vec![]));
+                for step in 0..90 {
+                    f.keys.clear();
+                    for (i,k) in keys.iter().enumerate(){if (i==0&&step<40)||(i==10&&step%40<9)||rnd()<0.07 {f.keys.insert(k.to_string());}}
+                    let dt=if step==0 {0.}else {rnd()*0.07};
+                    let mut args=vec![dt];args.extend(keys.iter().map(|k|f.keys.contains(*k) as u8 as f64));
+                    let before=f.snapshot();let frame=f.step(dt);
+                    cases.push((0,args,before,1,f.snapshot(),frame));
+                }
+                let b=&f.buildings[(dest*17+mode as usize*11)%f.buildings.len()];
+                let x=(b.min[0]+b.max[0])*0.5;let z=(b.min[1]+b.max[1])*0.5;let y=if mode==4 {4.} else {0.65};
+                let before=f.snapshot();let ok=f.restore(x,z,y,0.1,mode);
+                cases.push((3,vec![x,z,y,0.1,mode as f64],before,if ok {1}else{2},f.snapshot(),vec![]));
+            }
+        }
+        let before=f.snapshot();assert!(!f.restore(400.,0.,1.,0.,4));cases.push((3,vec![400.,0.,1.,0.,4.],before,2,f.snapshot(),vec![]));
         std::fs::write(path,serde_json::to_vec(&serde_json::json!({"world":world,"dynamic":dynamic,"roads":roads,"cases":cases})).unwrap()).unwrap();
     }
     fn building(rings: Vec<Vec<[f64; 2]>>) -> Building {

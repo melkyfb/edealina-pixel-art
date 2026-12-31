@@ -5,6 +5,8 @@ use wasm_bindgen::prelude::*;
 #[cfg(all(feature="blood-game",target_arch="wasm32"))]
 #[wasm_bindgen]
 extern "C" {
+    #[wasm_bindgen(js_name=bloodFlight)]
+    pub(crate) fn blood_flight(op:u32,state:Vec<f64>,args:Vec<f64>)->Vec<f64>;
     #[wasm_bindgen(js_name=bloodWorldSetup)]
     pub(crate) fn blood_world_setup(world:Vec<f64>,roads:Vec<f64>)->bool;
     #[wasm_bindgen(js_name=bloodWorldDynamic)]

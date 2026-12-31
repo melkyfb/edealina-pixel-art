@@ -136,3 +136,34 @@ test('compiled Blood world matches native Rust on 7200 real-map reference querie
  }
  assert.equal(w.edealinaBlood.diagnostics().engine,'blood');
 });
+test('Blood Flight atomic state transition toggles mode, teleports, and restores safely',()=>{
+ const w=make(),state=Array(16).fill(0);state[10]=1;
+ assert.equal(w.bloodWorldSetup([],[-10,0,10,0,3]),true);
+ const next=(op,args,s=state)=>Array.from(w.bloodFlight(op,s,args));
+ let a=next(2,[0]);assert.equal(a.length,28);assert.equal(a[0],1);compare(a.slice(1,5),[7,7,14,.14]);
+ a=next(1,[1],a.slice(1,17));assert.equal(a[9],1);assert.equal(a[2],.105);assert.equal(a[3],0);
+ a=next(0,[.05,1,0,0,0,0,0,0,0,0,0,0],a.slice(1,17));assert.equal(a[0],1);assert.ok(a[12]>0);
+ a=next(3,[999,0,1,0,0],a.slice(1,17));assert.equal(a[0],2);compare(a.slice(1,5),[7,7,14,.14]);
+});
+test('compiled Flight matches native transitions for all modes, destinations, buttons and restores',()=>{
+ const data=JSON.parse(fs.readFileSync(path.join(__dirname,'out/flight-fixtures.json'),'utf8')),w=make();
+ assert.equal(w.bloodWorldSetup(data.world,data.roads),true);assert.equal(w.bloodWorldDynamic(data.dynamic),true);
+ for(const [i,[op,args,before,code,after,frame]] of data.cases.entries()){
+  const q=Array.from(w.bloodFlight(op,before,args));
+  try{
+   assert.equal(q[0],code);compare(q.slice(1,17),after);
+   if(op===0)compare(q.slice(17,28),frame);
+  }catch(e){throw Error('case '+i+' op '+op+' args '+JSON.stringify(args)+' before '+JSON.stringify(before)+': '+e.message)}
+ }
+ assert.equal(w.edealinaBlood.diagnostics().engine,'blood');
+});
+test('Blood Flight chains consecutive operations, without resynchronizing from Rust',()=>{
+ const d=JSON.parse(fs.readFileSync(path.join(__dirname,'out/flight-fixtures.json'),'utf8')),w=make();
+ assert.equal(w.bloodWorldSetup(d.world,d.roads),true);assert.equal(w.bloodWorldDynamic(d.dynamic),true);
+ let state=d.cases[0][2];
+ for(const [op,args,,code,after,frame] of d.cases){
+  const q=Array.from(w.bloodFlight(op,state,args));assert.equal(q[0],code);
+  state=q.slice(1,17);compare(state,after);
+  if(op===0)compare(q.slice(17,28),frame);
+ }
+});

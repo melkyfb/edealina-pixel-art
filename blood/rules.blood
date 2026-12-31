@@ -1,7 +1,6 @@
 namespace edealina.game;
 
-@export("ground_step")
-pub fn ground_step(mut st: [f64], mode: u32, dt: f64, gas: f64, steering: f64, space: u32) -> u32 {
+priv fn ground_impl(mut st: [f64], mode: u32, dt: f64, gas: f64, steering: f64, space: u32) -> u32 {
     if st.len() != 8 || mode < 1u32 || mode > 4u32 { return 0u32 }
     let target: f64 = if mode == 1u32 && space != 0u32 { 0.0 } else if gas >= 0.0 {
         gas * match mode { 2u32 => 2.4, 3u32 => 4.3, 4u32 => 5.2, _ => 6.0 }
@@ -22,8 +21,7 @@ pub fn ground_step(mut st: [f64], mode: u32, dt: f64, gas: f64, steering: f64, s
     1u32
 }
 
-@export("jump_step")
-pub fn jump_step(mut st: [f64], mode: u32, dt: f64, space: u32) -> u32 {
+priv fn jump_impl(mut st: [f64], mode: u32, dt: f64, space: u32) -> u32 {
     if st.len() != 3 || (mode != 2u32 && mode != 3u32) { return 0u32 }
     let duration: f64 = if mode == 2u32 { 0.8 } else { 0.55 }
     let peak: f64 = if mode == 2u32 { 0.65 } else { 0.43 }
@@ -37,8 +35,7 @@ pub fn jump_step(mut st: [f64], mode: u32, dt: f64, space: u32) -> u32 {
     1u32
 }
 
-@export("cat_step")
-pub fn cat_step(mut st: [f64], dt: f64, space: u32, support: f64) -> u32 {
+priv fn cat_impl(mut st: [f64], dt: f64, space: u32, support: f64) -> u32 {
     if st.len() != 4 { return 0u32 }
     let old_y = st[0]
     st[0] = std.num.max(old_y, 0.105)
@@ -135,3 +132,10 @@ pub fn traffic_ahead(ax:f64,az:f64,dx:f64,dz:f64,x:f64,z:f64,range:f64,lane:f64)
 pub fn pose_valid(x:f64,y:f64,z:f64,yaw:f64,mode:u32) -> u32 {
     if x>=-254.0 && x<=254.0 && y>=0.0 && y<=125.0 && z>=-222.0 && z<=222.0 && yaw>=-1000000.0 && yaw<=1000000.0 && mode<=4u32 {1u32} else {0u32}
 }
+
+@export("ground_step")
+pub fn ground_step(mut st:[f64],mode:u32,dt:f64,gas:f64,steering:f64,space:u32)->u32 {ground_impl(mut st,mode,dt,gas,steering,space)}
+@export("jump_step")
+pub fn jump_step(mut st:[f64],mode:u32,dt:f64,space:u32)->u32 {jump_impl(mut st,mode,dt,space)}
+@export("cat_step")
+pub fn cat_step(mut st:[f64],dt:f64,space:u32,support:f64)->u32 {cat_impl(mut st,dt,space,support)}

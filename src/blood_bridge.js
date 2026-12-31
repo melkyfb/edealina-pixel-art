@@ -4,7 +4,7 @@
 'use strict';
 let e=null,buf=0,out=0,counts=Object.create(null),status='blood';
 function mark(value){status=value;root.document?.documentElement?.setAttribute('data-game-engine',value);}
-function failed(err){if(e||status==='blood')console.warn('Blood unavailable; using reference rules',err);e=null;mark('rust-js-fallback');}
+function failed(err){if(e||status==='blood')console.warn('Blood unavailable; using reference rules',err);e=null;mark('rust-js-fallback');root.document?.documentElement?.setAttribute('data-flight-engine','rust-js-fallback');}
 try{
  const bytes=Uint8Array.from(atob('__BLOOD_GAME_WASM__'),c=>c.charCodeAt(0));
  const m=new WebAssembly.Module(bytes);
@@ -62,6 +62,23 @@ root.bloodWorldQuery=(op,args)=>{
   const n=k.world_query(out,16,worldPtr,worldLen,dynamicPtr,dynamicLen,roadPtr,roadLen,op,buf,args.length);
   if(!n||n>16)throw Error('Blood world query rejected');
   return new Float64Array(new Float64Array(k.memory.buffer,out,n));
+ },new Float64Array(0));
+};
+let flightPtr=0,flightActive=false;
+root.bloodFlight=(op,values,args)=>{
+ if(!worldReady||values.length!==16||args.length>16||!Array.from(values).every(Number.isFinite)||!Array.from(args).every(Number.isFinite))return new Float64Array(0);
+ return run('flight_op_'+op,k=>{
+  if(!flightPtr)flightPtr=k.blood_alloc(27*8,16)>>>0;
+  if(!flightPtr)throw Error('Blood Flight allocation');
+  const a=new Float64Array(k.memory.buffer,flightPtr,27);
+  a.fill(0);a.set(values);
+  new Float64Array(k.memory.buffer,buf,args.length).set(args);
+  const code=k.flight_op(flightPtr,16,flightPtr+16*8,11,worldPtr,worldLen,dynamicPtr,dynamicLen,roadPtr,roadLen,op,buf,args.length);
+  if(code<1||code>3)throw Error('Blood Flight rejected operation');
+  const result=new Float64Array(28);result[0]=code;result.set(new Float64Array(k.memory.buffer,flightPtr,27),1);
+  if(!result.every(Number.isFinite))throw Error('Blood Flight nonfinite result');
+  if(op===0&&!flightActive){root.document?.documentElement?.setAttribute('data-flight-engine','blood');flightActive=true;}
+  return result;
  },new Float64Array(0));
 };
 root.experimentalDroneStep=(s,dt,t,f,b,v)=>state('drone_step',s,[dt,t,f,b,v]);

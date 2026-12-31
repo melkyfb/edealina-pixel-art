@@ -21,6 +21,9 @@ pub fn root(flag: u32) -> u32 {
         let _ = traffic_ahead(0.0,0.0,1.0,0.0,2.0,0.0,3.3,1.0)
         let _ = pose_valid(0.0,7.0,0.0,0.0,0u32)
         let empty: [f64;0] = []
+        let flight: [f64;16] = [0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,1.0,0.0,0.0,0.0,0.0,0.0]
+        let frame: [f64;11] = [0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0]
+        let _ = flight_op(mut flight,mut frame,empty,empty,empty,0u32,empty)
         let _ = world_query(mut st,empty,empty,empty,0u32,gps)
         let _ = project_local(mut gps,-17.42315,-49.66484)
     }

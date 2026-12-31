@@ -1,0 +1,8 @@
+Package {
+    name: "edealina-drone-experiment"
+    src: "."
+    entry: "edealina.exp.drone_step"
+    caps: []
+    test_caps: []
+    ffi: Ffi { symbols: ["drone_step"] }
+}

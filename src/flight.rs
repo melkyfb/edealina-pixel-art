@@ -12,7 +12,7 @@ pub const PLACES: [(&str, [f64; 4]); 8] = [
 ];
 
 const CAR_Y: f64 = 0.105;
-const DRONE_FLOOR: f64 = 0.65;
+use crate::drone_motion::{propose_game, DRONE_FLOOR};
 struct Road {
     x: f64,
     z: f64,
@@ -741,7 +741,6 @@ impl Flight {
     pub fn step(&mut self, dt: f64) -> Vec<f64> {
         let dt = dt.clamp(0., 0.06);
         let k = |s: &str| if self.keys.contains(s) { 1.0_f64 } else { 0. };
-        let f = 1. - (-4. * dt).exp();
         if self.mode != 0 {
             let gas = k("w").max(k("arrowup")) - k("s").max(k("arrowdown"));
             let steering =
@@ -946,34 +945,15 @@ impl Flight {
                 },
             ];
         }
-        let turn = k("q").max(k("arrowleft")) - k("e").max(k("arrowright"));
-        self.speed[3] += (turn * 1.7 - self.speed[3]) * f;
-        self.pose[3] += self.speed[3] * dt;
-        let (s, c) = self.pose[3].sin_cos();
-        let a = k("w") - k("s");
-        let b = k("d") - k("a");
-        let target = [
-            (b * c - a * s) * 24.,
-            (k("arrowup") - k("arrowdown")) * 9.,
-            (-a * c - b * s) * 24.,
-        ];
-        for (i, v) in target.into_iter().enumerate() {
-            if i == 1 {
-                // The altitude command stops immediately on release or reversal,
-                // while preserving its previous acceleration under a held command.
-                if v == 0. || self.speed[i] * v < 0. {
-                    self.speed[i] = 0.;
-                }
-            }
-            self.speed[i] += (v - self.speed[i]) * f;
-        }
         let from = [self.pose[0], self.pose[1], self.pose[2]];
-        let mut to = [
-            (from[0] + self.speed[0] * dt).clamp(-254., 254.),
-            from[1] + self.speed[1] * dt,
-            (from[2] + self.speed[2] * dt).clamp(-222., 222.),
-        ];
-        to[1] = to[1].clamp(DRONE_FLOOR, 125.);
+        let mut motion = [self.pose[0], self.pose[1], self.pose[2], self.pose[3],
+            self.speed[0], self.speed[1], self.speed[2], self.speed[3]];
+        propose_game(&mut motion, dt,
+            k("q").max(k("arrowleft")) - k("e").max(k("arrowright")),
+            k("w") - k("s"), k("d") - k("a"), k("arrowup") - k("arrowdown"));
+        self.pose[3] = motion[3];
+        self.speed.copy_from_slice(&motion[4..8]);
+        let to = [motion[0], motion[1], motion[2]];
         let next = self.move_drone(from, to);
         for i in 0..3 {
             if (next[i] - to[i]).abs() > 1e-5 {

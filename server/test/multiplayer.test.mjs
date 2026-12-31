@@ -10,7 +10,7 @@ test('private room joins, movement, quick chats and isolation',async()=>{
  assert.equal(a.status,200);assert.match(a.room,/^[A-Z0-9]{6}$/);assert.equal(a.alias,'Estrela');
  assert.equal(a.players[0].id,a.id);assert.equal(a.players[0].x,7);
  assert.equal(a.players[0].token,undefined);assert.ok(a.token);
- const b=await request({action:'join',alias:'Lulu',room:a.room});assert.equal(b.players.length,2);
+ const b=await request({action:'join',alias:'Lulu',room:a.room});assert.equal(b.players.length,2);assert.notDeepEqual(b.players.find(p=>p.id===b.id),b.players.find(p=>p.id===a.id));assert.ok(Math.hypot(b.players.find(p=>p.id===b.id).x-a.players[0].x,b.players.find(p=>p.id===b.id).z-a.players[0].z)>2.7);
  const c=await request({action:'join',alias:'Vagalume'});assert.notEqual(c.room,a.room);assert.equal(c.players.length,1);
  now+=2000;
  const update=await request({action:'poll',room:a.room,id:a.id,token:a.token,pose:{...plaza,x:10},chat:'Oi!'});

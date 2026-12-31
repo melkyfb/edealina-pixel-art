@@ -1,6 +1,6 @@
 import {randomBytes,randomInt,createHash,createHmac} from "node:crypto";
 export const CHAT_OPTIONS=Object.freeze(["Oi!","Tudo bem?","Vamos passear?","Até logo!","Que legal!","Bom dia!","Boa noite!","Obrigado!","Venha comigo!","Tchau!"]);
-const MODELS=new Set([0,1,2]),PLAZA={x:7,y:7,z:14,yaw:.14,mode:0};
+const MODELS=new Set([0,1,2,3,4]),PLAZA={x:7,y:7,z:14,yaw:.14,mode:0};
 const ROOM_TTL=90,PLAYER_TTL=25000,CHAT_TTL=25000,MAX_PLAYERS=16,MAX_EVENTS=64,POLL_MS=750,CHAT_MS=3000;
 const NAMES=["Andorinha","Capivara","Goiabinha","Girassol","Nuvem","Vagalume","Pipoca","Estrela","Peixinho","Grilo","Tucano","Sabiá","Corujinha","Borboleta","Flor","Lua","Sol","Bicudo","Tatu","Arara","Pintinho","Raposa","Gatinho","Aventureiro"];
 const BLOCKED=["puta","merda","caralho","foda","buceta","viado","idiota","retardado","porn","sex","fuck","shit","bitch","asshole","nazi","kill","whatsapp","telegram","instagram","telefone","endereco","email","cpf","contato"];
@@ -85,7 +85,9 @@ function transition(raw,input,now,create=false){
   if(Object.keys(state.players).length>=MAX_PLAYERS)return {out:err(503,"room_full")};
   const alias=input.alias||chooseAlias(state.players);
   if(!alias||Object.values(state.players).some(p=>fold(p.alias)===fold(alias)))return {out:err(409,"alias_taken")};
-  state.players[input.id]={alias,tokenHash:input.tokenHash,pose:{...PLAZA},updatedAt:now,lastPoll:0,lastChat:0};
+  const pads=Array.from({length:16},(_,i)=>({x:PLAZA.x+(i%4)*3.1,z:PLAZA.z+Math.floor(i/4)*3.1,y:PLAZA.y,yaw:PLAZA.yaw,mode:0}));
+  const spawn=pads.find(p=>Object.values(state.players).every(q=>Math.hypot(q.pose.x-p.x,q.pose.z-p.z)>2.7||Math.abs(q.pose.y-p.y)>1.1))||pads[Object.keys(state.players).length%16];
+  state.players[input.id]={alias,tokenHash:input.tokenHash,pose:spawn,updatedAt:now,lastPoll:0,lastChat:0};
   return {state,out:ok({...publicRoom(state,input.room,now),id:input.id,token:input.token,alias})};
  }
  const p=state.players[input.id];

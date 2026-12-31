@@ -12,6 +12,7 @@ pub const PLACES: [(&str, [f64; 4]); 8] = [
 ];
 
 const CAR_Y: f64 = 0.105;
+const DRONE_FLOOR: f64 = 0.65;
 struct Road {
     x: f64,
     z: f64,
@@ -33,12 +34,32 @@ const PROTECTED_SITES: [[f64; 4]; 6] = [
 ];
 type Point = [f64; 2];
 
+struct Roof {
+    x: f64,
+    z: f64,
+    d: f64,
+    a: f64,
+    base: f64,
+    rise: f64,
+}
+impl Roof {
+    fn top(&self, x: f64, z: f64) -> f64 {
+        self.base
+            + (1.
+                - ((x - self.x) * self.a.sin() + (z - self.z) * self.a.cos()).abs()
+                    / (self.d * 0.5))
+                .max(0.)
+                * self.rise
+    }
+}
 struct Building {
     min: Point,
     max: Point,
     rings: Vec<Vec<Point>>,
     // Infinity for a house. Low landmark obstacles use their visible top Y.
     height: f64,
+    bottom: f64,
+    roof: Option<Roof>,
 }
 impl Building {
     fn from_rings(rings: Vec<Vec<Point>>) -> Option<Self> {
@@ -62,6 +83,8 @@ impl Building {
             max,
             rings,
             height: f64::INFINITY,
+            bottom: 0.1,
+            roof: None,
         })
     }
     fn from_map(b: &serde_json::Value) -> Option<Self> {
@@ -88,7 +111,39 @@ impl Building {
                     .collect::<Option<Vec<_>>>()
             })
             .collect::<Option<Vec<_>>>()?;
-        Self::from_rings(rings)
+        let a = b.get(4)?.as_f64()?;
+        let k = ((x * 123. + z * 337. + 0.5).floor().abs()) as u64;
+        let h = if w * d > 38. {
+            1.85
+        } else if k % 17 == 0 && w * d > 7. {
+            1.65
+        } else {
+            0.76 + (k % 5) as f64 * 0.1
+        } + 0.1;
+        let mut b = Self::from_rings(rings)?;
+        let area = b.rings[0]
+            .iter()
+            .zip(b.rings[0].iter().cycle().skip(1))
+            .map(|(p, q)| p[0] * q[1] - q[0] * p[1])
+            .sum::<f64>()
+            .abs()
+            * 0.5;
+        let rise =
+            if area / (w * d) > 0.87 && d > 0.8 && w < 10. && b.rings.len() == 1 && k % 7 != 0 {
+                (d * 0.19).min(0.78)
+            } else {
+                0.
+            };
+        b.height = h + 0.035 + rise;
+        b.roof = Some(Roof {
+            x,
+            z,
+            d,
+            a,
+            base: h + 0.035,
+            rise,
+        });
+        Some(b)
     }
     fn from_landmark(b: &serde_json::Value) -> Option<Self> {
         let x = b.get(0)?.as_f64()?;
@@ -118,6 +173,49 @@ impl Building {
         obstacle.height = height;
         Some(obstacle)
     }
+    fn from_dynamic(row: &[f64]) -> Option<Self> {
+        if row.len() != 7
+            || row.iter().any(|v| !v.is_finite())
+            || row[2] <= 0.
+            || row[3] <= 0.
+            || row[2] > 100.
+            || row[3] > 100.
+            || row[5] >= row[6]
+            || row[6] > 150.
+        {
+            return None;
+        }
+        let (x, z, w, d, a) = (row[0], row[1], row[2], row[3], row[4]);
+        let (s, c) = a.sin_cos();
+        let ring = [
+            [-w / 2., -d / 2.],
+            [w / 2., -d / 2.],
+            [w / 2., d / 2.],
+            [-w / 2., d / 2.],
+        ]
+        .into_iter()
+        .map(|[u, v]| [x + u * c + v * s, z - u * s + v * c])
+        .collect();
+        let mut b = Self::from_rings(vec![ring])?;
+        b.bottom = row[5];
+        b.height = row[6];
+        Some(b)
+    }
+    fn solid_at(&self, x: f64, z: f64) -> bool {
+        x >= self.min[0]
+            && x <= self.max[0]
+            && z >= self.min[1]
+            && z <= self.max[1]
+            && Self::contains_ring(&self.rings[0], x, z)
+            && !self
+                .rings
+                .iter()
+                .skip(1)
+                .any(|r| Self::contains_ring(r, x, z))
+    }
+    fn top_at(&self, x: f64, z: f64) -> f64 {
+        self.roof.as_ref().map_or(self.height, |r| r.top(x, z))
+    }
     // Standard odd/even ray test is independent of winding direction.
     fn contains_ring(ring: &[Point], x: f64, z: f64) -> bool {
         let mut inside = false;
@@ -130,21 +228,18 @@ impl Building {
     }
     // Return the nearest wall tangent when the horse's small disc overlaps a solid
     // exterior or hole boundary; a sufficiently high jump clears only low obstacles.
-    fn contact(&self, x: f64, z: f64, feet: f64) -> Option<(f64, Point)> {
-        if feet > self.height + CLEARANCE
-            || x < self.min[0] - HORSE_RADIUS
-            || x > self.max[0] + HORSE_RADIUS
-            || z < self.min[1] - HORSE_RADIUS
-            || z > self.max[1] + HORSE_RADIUS
+    fn contact(&self, x: f64, z: f64, feet: f64, top: f64, radius: f64) -> Option<(f64, Point)> {
+        // Reject far-away polygons before evaluating the pitched roof formula.
+        if x < self.min[0] - radius
+            || x > self.max[0] + radius
+            || z < self.min[1] - radius
+            || z > self.max[1] + radius
+            || top <= self.bottom - CLEARANCE
+            || feet >= self.top_at(x, z) + CLEARANCE
         {
             return None;
         }
-        let solid = Self::contains_ring(&self.rings[0], x, z)
-            && !self
-                .rings
-                .iter()
-                .skip(1)
-                .any(|r| Self::contains_ring(r, x, z));
+        let solid = self.solid_at(x, z);
         let mut best: Option<(f64, Point)> = None;
         for ring in &self.rings {
             for (a, b) in ring.iter().zip(ring.iter().cycle().skip(1)) {
@@ -164,7 +259,7 @@ impl Building {
                 }
             }
         }
-        best.filter(|(d, _)| solid || *d < HORSE_RADIUS * HORSE_RADIUS - 1e-10)
+        best.filter(|(d, _)| solid || *d < radius * radius - 1e-10)
     }
 }
 pub struct Flight {
@@ -173,6 +268,9 @@ pub struct Flight {
     speed: [f64; 4],
     mode: u8,
     buildings: Vec<Building>,
+    dynamic: Vec<Building>,
+    cat_vy: f64,
+    cat_grounded: bool,
     car_speed: f64,
     jump_time: f64,
     jump_pressed: bool,
@@ -221,6 +319,9 @@ impl Default for Flight {
             speed: [0.; 4],
             mode: 0,
             buildings,
+            dynamic: Vec::new(),
+            cat_vy: 0.,
+            cat_grounded: true,
             car_speed: 0.,
             jump_time: 0.,
             jump_pressed: false,
@@ -279,38 +380,179 @@ impl Flight {
         self.pose[1] = CAR_Y;
         self.car_speed = 0.;
     }
-    fn blocked_at(&self, x: f64, z: f64, feet: f64) -> bool {
+    pub fn set_obstacles(&mut self, values: Vec<f64>) {
+        self.dynamic = values
+            .chunks_exact(7)
+            .take(768)
+            .filter_map(Building::from_dynamic)
+            .collect();
+    }
+    fn radius(mode: u8) -> f64 {
+        match mode {
+            0 => 1.1,
+            1 => 0.50,
+            2 => HORSE_RADIUS,
+            3 => 0.105,
+            4 => 0.085,
+            _ => HORSE_RADIUS,
+        }
+    }
+    fn vertical(mode: u8, y: f64) -> (f64, f64) {
+        match mode {
+            0 => (y - 0.48, y + 0.48),
+            1 => (y, y + 0.95),
+            2 => (y, y + 1.05),
+            3 => (y, y + 0.40),
+            4 => (y, y + 0.30),
+            _ => (y, y + 1.05),
+        }
+    }
+    fn roof_support(&self, x: f64, z: f64) -> f64 {
         self.buildings
             .iter()
-            .any(|b| b.contact(x, z, feet).is_some())
+            .filter(|b| b.roof.is_some() && b.solid_at(x, z))
+            .map(|b| b.top_at(x, z) + CLEARANCE + 0.001)
+            .fold(CAR_Y, f64::max)
     }
+    fn static_contact(
+        &self,
+        mode: u8,
+        x: f64,
+        z: f64,
+        y: f64,
+        prior: Option<[f64; 3]>,
+    ) -> Option<(f64, Point)> {
+        let (bottom, top) = Self::vertical(mode, y);
+        self.buildings
+            .iter()
+            .filter_map(|b| {
+                // A cat already above this roof can follow its pitched surface, or
+                // land on it while falling, but cannot enter through the wall.
+                let feet = if mode == 4 && b.roof.is_some() && b.solid_at(x, z) {
+                    if let Some([px, py, pz]) = prior {
+                        let roof = b.top_at(x, z) + CLEARANCE + 0.001;
+                        let on_same = b.solid_at(px, pz)
+                            && py >= b.top_at(px, pz) + CLEARANCE - 0.01
+                            && roof - py <= 0.19;
+                        if on_same || (py >= roof && y <= roof) {
+                            bottom.max(roof)
+                        } else {
+                            bottom
+                        }
+                    } else {
+                        bottom
+                    }
+                } else {
+                    bottom
+                };
+                let r = Self::radius(mode);
+                let hit = b.contact(x, z, feet, top.max(feet + 0.30), r)?;
+                // A GPS/landmark spawn might start a drone inside a solid.
+                // Allow moving out, never force it to remain stuck at that point.
+                if mode == 0 && b.height.is_finite() {
+                    if let Some([px, py, pz]) = prior {
+                        let (pb, pt) = Self::vertical(mode, py);
+                        if b.contact(px, pz, pb, pt, r).is_some() {
+                            let cx = (b.min[0] + b.max[0]) * 0.5;
+                            let cz = (b.min[1] + b.max[1]) * 0.5;
+                            let cy = (b.bottom + b.height) * 0.5;
+                            let dist = |x: f64, y: f64, z: f64| {
+                                (x - cx).powi(2) + (y - cy).powi(2) + (z - cz).powi(2)
+                            };
+                            if dist(x, y, z) > dist(px, py, pz) + 1e-10 {
+                                return None;
+                            }
+                        }
+                    }
+                }
+                Some(hit)
+            })
+            .min_by(|a, b| a.0.total_cmp(&b.0))
+    }
+    fn dynamic_contact(
+        &self,
+        mode: u8,
+        x: f64,
+        z: f64,
+        y: f64,
+        prior: Option<[f64; 3]>,
+    ) -> Option<(f64, Point)> {
+        let (bottom, top) = Self::vertical(mode, y);
+        let r = Self::radius(mode);
+        self.dynamic
+            .iter()
+            .filter_map(|b| {
+                let hit = b.contact(x, z, bottom, top, r)?;
+                if let Some([px, py, pz]) = prior {
+                    let (pb, pt) = Self::vertical(mode, py);
+                    if b.contact(px, pz, pb, pt, r).is_some() {
+                        // If a moving obstacle entered the player, allow escape from
+                        // the overlap rather than trapping or displacing the player.
+                        let cx = (b.min[0] + b.max[0]) * 0.5;
+                        let cz = (b.min[1] + b.max[1]) * 0.5;
+                        let cy = (b.bottom + b.height) * 0.5;
+                        let dist = |x: f64, y: f64, z: f64| {
+                            (x - cx).powi(2) + (y - cy).powi(2) + (z - cz).powi(2)
+                        };
+                        if dist(x, y, z) > dist(px, py, pz) + 1e-10 {
+                            return None;
+                        }
+                    }
+                }
+                Some(hit)
+            })
+            .min_by(|a, b| a.0.total_cmp(&b.0))
+    }
+    fn actor_contact(
+        &self,
+        mode: u8,
+        x: f64,
+        z: f64,
+        y: f64,
+        prior: Option<[f64; 3]>,
+    ) -> Option<(f64, Point)> {
+        self.static_contact(mode, x, z, y, prior)
+            .into_iter()
+            .chain(self.dynamic_contact(mode, x, z, y, prior))
+            .min_by(|a, b| a.0.total_cmp(&b.0))
+    }
+    #[cfg(test)]
+    fn blocked_at(&self, x: f64, z: f64, feet: f64) -> bool {
+        self.static_contact(2, x, z, feet, None).is_some()
+    }
+    #[cfg(test)]
     fn blocked(&self, x: f64, z: f64) -> bool {
         self.blocked_at(x, z, CAR_Y)
     }
-    fn blocking_tangent(&self, x: f64, z: f64, feet: f64) -> Option<Point> {
-        self.buildings
-            .iter()
-            .filter_map(|b| b.contact(x, z, feet))
-            .min_by(|a, b| a.0.total_cmp(&b.0))
-            .map(|(_, t)| t)
-    }
-    fn bounded_step(&self, x: f64, z: f64, dx: f64, dz: f64, feet: f64) -> Point {
+    fn bounded_step(
+        &self,
+        mode: u8,
+        x: f64,
+        z: f64,
+        dx: f64,
+        dz: f64,
+        feet: f64,
+        old_y: f64,
+    ) -> Point {
         let candidate = |t: f64| {
             [
                 (x + dx * t).clamp(-254., 254.),
                 (z + dz * t).clamp(-222., 222.),
             ]
         };
+        let blocked = |nx, nz| {
+            self.actor_contact(mode, nx, nz, feet, Some([x, old_y, z]))
+                .is_some()
+        };
         let [nx, nz] = candidate(1.);
-        if !self.blocked_at(nx, nz, feet) {
+        if !blocked(nx, nz) {
             return [nx, nz];
         }
-        // A sub-step is shorter than the horse radius; bisect the first contact.
         let (mut lo, mut hi) = (0., 1.);
         for _ in 0..8 {
             let mid = (lo + hi) * 0.5;
             let [mx, mz] = candidate(mid);
-            if self.blocked_at(mx, mz, feet) {
+            if blocked(mx, mz) {
                 hi = mid
             } else {
                 lo = mid
@@ -318,8 +560,17 @@ impl Flight {
         }
         candidate(lo)
     }
-    fn move_horse(&self, x: f64, z: f64, nx: f64, nz: f64, feet: f64) -> (f64, f64) {
-        let count = ((nx - x).hypot(nz - z) / (HORSE_RADIUS * 0.5))
+    fn move_ground(
+        &self,
+        mode: u8,
+        x: f64,
+        z: f64,
+        nx: f64,
+        nz: f64,
+        feet: f64,
+        old_y: f64,
+    ) -> (f64, f64) {
+        let count = ((nx - x).hypot(nz - z) / (Self::radius(mode) * 0.65))
             .ceil()
             .max(1.) as usize;
         let dx = (nx - x) / count as f64;
@@ -328,20 +579,22 @@ impl Flight {
         for _ in 0..count {
             let tx = (x + dx).clamp(-254., 254.);
             let tz = (z + dz).clamp(-222., 222.);
-            if let Some([ux, uz]) = self.blocking_tangent(tx, tz, feet) {
-                // Try the wall tangent rather than axis-aligned sliding only.
-                // Choose the furthest legal progress in the intended direction.
+            if let Some((_, [ux, uz])) = self.actor_contact(mode, tx, tz, feet, Some([x, old_y, z]))
+            {
                 let along = dx * ux + dz * uz;
                 let choices = [[dx, dz], [along * ux, along * uz], [dx, 0.], [0., dz]];
                 let mut best = [x, z];
                 let mut score = 0.;
                 for [cx, cz] in choices {
-                    let p = self.bounded_step(x, z, cx, cz, feet);
+                    let p = self.bounded_step(mode, x, z, cx, cz, feet, old_y);
                     let progress = (p[0] - x) * dx + (p[1] - z) * dz;
                     if progress > score {
                         best = p;
                         score = progress
                     }
+                    if mode == 1 {
+                        break;
+                    } // car remains in its road corridor
                 }
                 [x, z] = best;
             } else {
@@ -351,10 +604,50 @@ impl Flight {
         }
         (x, z)
     }
+    #[cfg(test)]
+    fn move_horse(&self, x: f64, z: f64, nx: f64, nz: f64, feet: f64) -> (f64, f64) {
+        self.move_ground(2, x, z, nx, nz, feet, feet)
+    }
+    fn move_drone(&self, from: [f64; 3], to: [f64; 3]) -> [f64; 3] {
+        let [dx, dy, dz] = [to[0] - from[0], to[1] - from[1], to[2] - from[2]];
+        let count = ((dx * dx + dy * dy + dz * dz).sqrt() / 0.45).ceil().max(1.) as usize;
+        let [dx, dy, dz] = [dx / count as f64, dy / count as f64, dz / count as f64];
+        let mut p = from;
+        for _ in 0..count {
+            for attempt in [
+                [dx, dy, dz],
+                [dx, 0., dz],
+                [0., dy, 0.],
+                [dx, 0., 0.],
+                [0., 0., dz],
+            ] {
+                let n = [p[0] + attempt[0], p[1] + attempt[1], p[2] + attempt[2]];
+                if self.actor_contact(0, n[0], n[2], n[1], Some(p)).is_none() {
+                    p = n;
+                    break;
+                }
+            }
+        }
+        p
+    }
     fn place_horse(&mut self) {
-        self.pose[1] = CAR_Y;
         let (x, z) = (self.pose[0], self.pose[2]);
-        if self.blocked(x, z) {
+        let support = if self.mode == 4 {
+            self.roof_support(x, z)
+        } else {
+            CAR_Y
+        };
+        if self.mode == 4 && support > CAR_Y && self.pose[1] >= support - 0.1 {
+            self.pose[1] = support;
+            self.cat_grounded = true;
+            self.cat_vy = 0.;
+            self.horse_safe_ground = [x, z];
+            return;
+        }
+        self.pose[1] = CAR_Y;
+        self.cat_grounded = true;
+        self.cat_vy = 0.;
+        if self.static_contact(self.mode, x, z, CAR_Y, None).is_some() {
             // Prefer a close legal point when spawning inside a mapped building.
             let mut found = None;
             'search: for radius in 1..=100 {
@@ -362,7 +655,10 @@ impl Flight {
                     let a = n as f64 * std::f64::consts::TAU / 24.;
                     let nx = (x + a.cos() * radius as f64 * 0.25).clamp(-254., 254.);
                     let nz = (z + a.sin() * radius as f64 * 0.25).clamp(-222., 222.);
-                    if !self.blocked(nx, nz) {
+                    if self
+                        .static_contact(self.mode, nx, nz, CAR_Y, None)
+                        .is_none()
+                    {
                         found = Some((nx, nz));
                         break 'search;
                     }
@@ -378,7 +674,7 @@ impl Flight {
         self.horse_safe_ground = [self.pose[0], self.pose[2]];
     }
     pub fn set_mode(&mut self, mode: u8) {
-        if self.mode == mode || mode > 2 {
+        if self.mode == mode || mode > 4 {
             return;
         }
         self.mode = mode;
@@ -389,7 +685,7 @@ impl Flight {
         self.car_speed = 0.;
         match mode {
             1 => self.place_car(),
-            2 => self.place_horse(),
+            2..=4 => self.place_horse(),
             _ => self.pose[1] = 7.,
         }
     }
@@ -402,7 +698,7 @@ impl Flight {
         self.keys.clear();
         match self.mode {
             1 => self.place_car(),
-            2 => self.place_horse(),
+            2..=4 => self.place_horse(),
             _ => {}
         }
     }
@@ -412,7 +708,7 @@ impl Flight {
             || x.abs() > 254.
             || z.abs() > 222.
             || !(0. ..=125.).contains(&y)
-            || mode > 2
+            || mode > 4
         {
             self.mode = 0;
             self.go(0);
@@ -435,10 +731,9 @@ impl Flight {
                     self.place_car();
                 }
             }
-            2 => self.place_horse(),
+            2..=4 => self.place_horse(),
             _ => {
-                let distance = (x - 1.).hypot(z - 71.);
-                self.pose[1] = y.clamp((16. - distance).clamp(6., 12.), 125.);
+                self.pose[1] = y.clamp(DRONE_FLOOR, 125.);
             }
         }
         true
@@ -452,23 +747,32 @@ impl Flight {
             let steering =
                 k("a").max(k("q")).max(k("arrowleft")) - k("d").max(k("e")).max(k("arrowright"));
             let space = k(" ") > 0.;
+            let old_y = self.pose[1];
             let mut feet = CAR_Y;
-            if self.mode == 2 {
-                const DURATION: f64 = 0.8;
+            if self.mode == 2 || self.mode == 3 {
+                let (duration, peak) = if self.mode == 2 {
+                    (0.8, 0.65)
+                } else {
+                    (0.55, 0.43)
+                };
                 if dt > 0. {
                     if space && !self.jump_pressed && self.jump_time <= 0. {
-                        self.jump_time = DURATION;
+                        self.jump_time = duration;
                     }
                     self.jump_pressed = space;
                     self.jump_time = (self.jump_time - dt).max(0.);
                 }
-                let phase = self.jump_time / DURATION;
-                feet += 4. * 0.65 * phase * (1. - phase);
-                if self.blocked_at(self.pose[0], self.pose[2], feet) {
-                    // A short jump which lands before clearing a low obstacle
-                    // returns to its most recent clear ground point, never inside it.
+                let phase = self.jump_time / duration;
+                feet += 4. * peak * phase * (1. - phase);
+                if self
+                    .static_contact(self.mode, self.pose[0], self.pose[2], feet, None)
+                    .is_some()
+                {
                     let [sx, sz] = self.horse_safe_ground;
-                    if !self.blocked(sx, sz) {
+                    if self
+                        .static_contact(self.mode, sx, sz, CAR_Y, None)
+                        .is_none()
+                    {
                         self.pose[0] = sx;
                         self.pose[2] = sz;
                     } else {
@@ -476,13 +780,79 @@ impl Flight {
                     }
                     self.car_speed = 0.;
                 }
+                if (feet - old_y).abs() > 1e-8
+                    && self
+                        .dynamic_contact(
+                            self.mode,
+                            self.pose[0],
+                            self.pose[2],
+                            feet,
+                            Some([self.pose[0], old_y, self.pose[2]]),
+                        )
+                        .is_some()
+                {
+                    // Do not enter a branch overhead or fall through a moving
+                    // obstacle underneath. Once clear, the animal returns to ground.
+                    if feet > old_y {
+                        self.jump_time = 0.;
+                    }
+                    feet = old_y;
+                }
+            } else if self.mode == 4 {
+                let current = self.roof_support(self.pose[0], self.pose[2]);
+                feet = old_y.max(CAR_Y);
+                if dt > 0. {
+                    if space && !self.jump_pressed && self.cat_grounded {
+                        self.cat_grounded = false;
+                        self.cat_vy = 8.2;
+                    }
+                    self.jump_pressed = space;
+                    if !self.cat_grounded {
+                        self.cat_vy -= 11. * dt;
+                        feet += self.cat_vy * dt;
+                        if self.cat_vy <= 0. && feet <= current && old_y >= current - 0.02 {
+                            feet = current;
+                            self.cat_grounded = true;
+                            self.cat_vy = 0.;
+                        } else if feet < CAR_Y {
+                            feet = CAR_Y;
+                            self.cat_grounded = true;
+                            self.cat_vy = 0.;
+                        }
+                    }
+                }
+                if (feet - old_y).abs() > 1e-8
+                    && self
+                        .dynamic_contact(
+                            4,
+                            self.pose[0],
+                            self.pose[2],
+                            feet,
+                            Some([self.pose[0], old_y, self.pose[2]]),
+                        )
+                        .is_some()
+                {
+                    feet = old_y;
+                    self.cat_vy = -0.4;
+                    self.cat_grounded = false;
+                }
             }
             let target = if self.mode == 1 && space {
                 0.
             } else if gas >= 0. {
-                gas * if self.mode == 2 { 2.4 } else { 6.0 }
+                gas * match self.mode {
+                    2 => 2.4,
+                    3 => 4.3,
+                    4 => 5.2,
+                    _ => 6.0,
+                }
             } else {
-                gas * if self.mode == 2 { 1.0 } else { 3.0 }
+                gas * match self.mode {
+                    2 => 1.0,
+                    3 => 1.8,
+                    4 => 2.2,
+                    _ => 3.0,
+                }
             };
             let response = if target.abs() < 0.01 {
                 1. - (-7. * dt).exp()
@@ -516,15 +886,33 @@ impl Flight {
                         self.car_speed *= 0.78;
                     }
                 }
-            } else {
-                let (x, z) = (self.pose[0], self.pose[2]);
-                let intended = (nx - x).hypot(nz - z);
-                (nx, nz) = self.move_horse(x, z, nx, nz, feet);
-                if intended > 1e-6 && (nx - x).hypot(nz - z) < intended * 0.1 {
-                    self.car_speed = 0.;
-                }
-                if !self.blocked(nx, nz) {
+            }
+            let (x, z) = (self.pose[0], self.pose[2]);
+            let intended = (nx - x).hypot(nz - z);
+            (nx, nz) = self.move_ground(self.mode, x, z, nx, nz, feet, old_y);
+            if intended > 1e-6 && (nx - x).hypot(nz - z) < intended * 0.1 {
+                self.car_speed = 0.;
+            }
+            if self.mode == 2 || self.mode == 3 {
+                if self
+                    .static_contact(self.mode, nx, nz, CAR_Y, None)
+                    .is_none()
+                {
                     self.horse_safe_ground = [nx, nz];
+                }
+            } else if self.mode == 4 {
+                let support = self.roof_support(nx, nz);
+                if self.cat_grounded {
+                    if (support - old_y).abs() <= 0.19 || (feet - support).abs() <= 0.03 {
+                        feet = support;
+                    } else {
+                        self.cat_grounded = false;
+                        self.cat_vy = 0.;
+                    }
+                } else if self.cat_vy <= 0. && feet <= support && old_y >= support - 0.02 {
+                    feet = support;
+                    self.cat_grounded = true;
+                    self.cat_vy = 0.;
                 }
             }
             self.pose[0] = nx.clamp(-254., 254.);
@@ -540,6 +928,22 @@ impl Flight {
                 self.mode as f64,
                 self.car_speed,
                 steering,
+                if self.mode == 4 {
+                    if self.cat_grounded {
+                        0.
+                    } else {
+                        1.
+                    }
+                } else if self.jump_time > 0. || feet > CAR_Y + 0.02 {
+                    1.
+                } else {
+                    0.
+                },
+                if self.mode == 4 {
+                    self.roof_support(nx, nz)
+                } else {
+                    CAR_Y
+                },
             ];
         }
         let turn = k("q").max(k("arrowleft")) - k("e").max(k("arrowright"));
@@ -555,14 +959,35 @@ impl Flight {
         ];
         for (i, v) in target.into_iter().enumerate() {
             self.speed[i] += (v - self.speed[i]) * f;
-            self.pose[i] += self.speed[i] * dt;
         }
-        self.pose[0] = self.pose[0].clamp(-254., 254.);
-        self.pose[2] = self.pose[2].clamp(-222., 222.);
-        let distance = (self.pose[0] - 1.).hypot(self.pose[2] - 71.);
-        self.pose[1] = self.pose[1].clamp((16. - distance).clamp(6., 12.), 125.);
+        let from = [self.pose[0], self.pose[1], self.pose[2]];
+        let mut to = [
+            (from[0] + self.speed[0] * dt).clamp(-254., 254.),
+            from[1] + self.speed[1] * dt,
+            (from[2] + self.speed[2] * dt).clamp(-222., 222.),
+        ];
+        to[1] = to[1].clamp(DRONE_FLOOR, 125.);
+        let next = self.move_drone(from, to);
+        for i in 0..3 {
+            if (next[i] - to[i]).abs() > 1e-5 {
+                self.speed[i] = 0.;
+            }
+            self.pose[i] = next[i];
+        }
         let [x, y, z, yaw] = self.pose;
-        vec![x, y, z, yaw, self.speed[0], self.speed[2], 0., 0., 0.]
+        vec![
+            x,
+            y,
+            z,
+            yaw,
+            self.speed[0],
+            self.speed[2],
+            0.,
+            0.,
+            0.,
+            0.,
+            y,
+        ]
     }
 }
 #[cfg(test)]
@@ -573,6 +998,137 @@ mod tests {
     }
     fn rect(x0: f64, z0: f64, x1: f64, z1: f64) -> Building {
         building(vec![vec![[x0, z0], [x1, z0], [x1, z1], [x0, z1]]])
+    }
+    #[test]
+    fn pets_are_distinct_fast_and_can_jump() {
+        let mut f = Flight::default();
+        f.buildings.clear();
+        let mut speeds = vec![];
+        for mode in [2, 3, 4] {
+            assert!(f.restore(0., 0., CAR_Y, 0., mode));
+            f.keys.insert("w".into());
+            f.keys.insert(" ".into());
+            let mut peak = CAR_Y;
+            for _ in 0..40 {
+                let p = f.step(0.05);
+                peak = peak.max(p[1]);
+            }
+            let p = f.step(0.);
+            speeds.push(p[7]);
+            assert_eq!(p[6], mode as f64);
+            assert_eq!(p[9], 0.);
+            assert!((p[1] - CAR_Y).abs() < 0.001);
+            match mode {
+                2 => assert!(peak > 0.6 && peak < 0.8),
+                3 => assert!(peak > 0.4 && peak < 0.7),
+                4 => assert!(peak > 2.7),
+                _ => unreachable!(),
+            }
+        }
+        assert!(speeds[1] > speeds[0] && speeds[2] > speeds[1]);
+    }
+    #[test]
+    fn cat_can_land_on_roof_walk_and_fall_safely() {
+        let mut f = Flight::default();
+        let mut house = rect(0., -2., 5., 2.);
+        house.height = 1.65;
+        house.roof = Some(Roof {
+            x: 2.5,
+            z: 0.,
+            d: 4.,
+            a: 0.,
+            base: 1.35,
+            rise: 0.30,
+        });
+        f.buildings = vec![house];
+        f.restore(-0.45, 0., CAR_Y, -std::f64::consts::FRAC_PI_2, 4);
+        f.car_speed = 3.8;
+        f.keys.insert("w".into());
+        f.keys.insert(" ".into());
+        for _ in 0..45 {
+            let p = f.step(0.05);
+            if p[0] > 1.3 {
+                f.keys.remove("w");
+            }
+        }
+        let p = f.step(0.);
+        assert!(p[0] > 0.5 && p[0] < 4.8);
+        assert!((p[1] - f.roof_support(p[0], p[2])).abs() < 0.001 && p[1] > 1.4);
+        assert_eq!(p[9], 0.);
+        assert!(f.restore(p[0], p[2], p[1], std::f64::consts::PI, 4));
+        f.keys.insert("w".into());
+        for _ in 0..50 {
+            f.step(0.05);
+        }
+        assert!(f.step(0.)[2] > 2.);
+        for _ in 0..20 {
+            f.step(0.05);
+        }
+        assert!((f.step(0.)[1] - CAR_Y).abs() < 0.001);
+    }
+    #[test]
+    fn packed_dynamic_obstacles_stop_ground_actors_and_clear_each_frame() {
+        let mut f = Flight::default();
+        f.buildings.clear();
+        f.set_obstacles(vec![
+            0., 0., 0.6, 2., 0., 0., 1.25, 3., 4., -1., 1., 0., 0., 3.,
+        ]);
+        assert_eq!(f.dynamic.len(), 1);
+        for mode in [2, 3, 4] {
+            f.restore(-2., 0., CAR_Y, -std::f64::consts::FRAC_PI_2, mode);
+            f.keys.insert("w".into());
+            for _ in 0..60 {
+                f.step(0.05);
+            }
+            assert!(f.step(0.)[0] <= -0.3 - Flight::radius(mode) + 0.002);
+        }
+        f.set_obstacles(vec![]);
+        for _ in 0..25 {
+            f.step(0.05);
+        }
+        assert!(f.step(0.)[0] > 1.);
+    }
+    #[test]
+    fn drone_can_descend_close_to_people_but_does_not_cross_them() {
+        let mut f = Flight::default();
+        f.buildings.clear();
+        f.restore(-3., 0., 2., -std::f64::consts::FRAC_PI_2, 0);
+        f.keys.insert("arrowdown".into());
+        for _ in 0..30 {
+            f.step(0.05);
+        }
+        assert!((f.step(0.)[1] - DRONE_FLOOR).abs() < 0.01);
+        f.keys.clear();
+        f.keys.insert("w".into());
+        f.set_obstacles(vec![0., 0., 0.35, 0.35, 0., 0., 0.70]);
+        for _ in 0..30 {
+            f.step(0.05);
+        }
+        assert!(f.step(0.)[0] <= -1.27);
+    }
+    #[test]
+    fn drone_respects_obstacle_vertical_range_and_can_climb_above() {
+        let mut f = Flight::default();
+        f.buildings.clear();
+        f.restore(-4., 0., 7., -std::f64::consts::FRAC_PI_2, 0);
+        f.set_obstacles(vec![0., 0., 1., 2., 0., 5.5, 8.5]);
+        f.keys.insert("w".into());
+        for _ in 0..35 {
+            f.step(0.05);
+        }
+        assert!(f.step(0.)[0] <= -1.59);
+        f.keys.clear();
+        f.keys.insert("arrowup".into());
+        for _ in 0..30 {
+            f.step(0.05);
+        }
+        assert!(f.step(0.)[1] > 9.1);
+        f.keys.clear();
+        f.keys.insert("w".into());
+        for _ in 0..35 {
+            f.step(0.05);
+        }
+        assert!(f.step(0.)[0] > 1.);
     }
     #[test]
     fn exact_concave_and_rotated_contours_leave_open_ground() {

@@ -4,6 +4,7 @@ import argparse, base64, json, pathlib, subprocess
 ROOT=pathlib.Path(__file__).resolve().parent
 parser=argparse.ArgumentParser()
 parser.add_argument("--bindgen", default="wasm-bindgen")
+parser.add_argument("--multiplayer-api", default="https://edealina-multiplayer.vercel.app")
 args=parser.parse_args()
 def run(*args):
     subprocess.run(args,cwd=ROOT,check=True)
@@ -15,12 +16,13 @@ wasm=base64.b64encode((ROOT/"target/web/edealina_bg.wasm").read_bytes()).decode(
 horse=base64.b64encode((ROOT/"assets/quaternius-horse.glb").read_bytes()).decode("ascii")
 voices=json.dumps([base64.b64encode((ROOT/f"assets/voices/greeting-{i}.wav").read_bytes()).decode("ascii") for i in range(3)])
 life=read("src/life.js").replace("__GREETINGS__",voices)
+multiplayer=read("src/multiplayer.js").replace("__MULTIPLAYER_API__",args.multiplayer_api)
 scene=read("src/scene.js").replace("__HORSE__",horse).replace("__MAPA__",read("mapa.json")).replace("__MODELS__",read("assets/lowpoly-models.json"))
 html='''<!doctype html><html lang="pt-BR"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Edealina</title><style>'''+read("src/style.css")+'''</style></head>
 <body><script>'''+read("three.min.js")+'''
-</script><script>'''+read("assets/gltf-loader.js")+'''</script><script>'''+life+'''</script><script>'''+read("src/weather.js")+'''</script><script>'''+read("src/location.js")+'''</script><script>'''+scene+'''</script>
+</script><script>'''+read("assets/gltf-loader.js")+'''</script><script>'''+life+'''</script><script>'''+read("src/weather.js")+'''</script><script>'''+read("src/location.js")+'''</script><script>'''+read("src/pets.js")+'''</script><script>'''+multiplayer+'''</script><script>'''+scene+'''</script>
 <script>'''+read("target/web/edealina.js")+'''
 </script><script>
 wasm_bindgen({module_or_path:Uint8Array.from(atob("'''+wasm+'''"), c=>c.charCodeAt(0))})

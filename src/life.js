@@ -216,7 +216,7 @@ function createCityLife({T,scene,cam,roads,lowpoly,houseBounds,closestRoad,prote
   }
   for(const a of animals){
    const t=sim.clock*.40+a.phase,nx=a.cx+Math.cos(t)*1.1,nz=a.cz+Math.sin(t)*1.1;
-   if(free(nx,nz)){
+   if(free(nx,nz)&&Math.hypot(nx-player.x,nz-player.z)>(player.mode===0?0:.72)){
     const dx=nx-a.x,dz=nz-a.z;if(Math.hypot(dx,dz)>.00001)a.group.rotation.y=Math.atan2(-dx,-dz);a.x=nx;a.z=nz;
    }
    a.group.position.set(a.x,surfaceHeight(a.x,a.z)+.015,a.z);a.group.visible=Math.hypot(a.x-player.x,a.z-player.z)<55;
@@ -228,5 +228,13 @@ function createCityLife({T,scene,cam,roads,lowpoly,houseBounds,closestRoad,prote
    b.wings.forEach((w,i)=>w.rotation.z=Math.sin(now*.015+b.phase)*.72*(i?1:-1));
   }
  }
- return {update,sim};
+ function obstacles(){
+  const rows=[];
+  for(const c of sim.cars)rows.push([c.x,c.z,.77,1.65,Math.atan2(-c.dx,-c.dz),.105,.77]);
+  for(const p of sim.walkers){const y=surfaceHeight(p.x,p.z)+.01;rows.push([p.x,p.z,.38,.27,Math.atan2(-p.dx,-p.dz),y,y+.91]);}
+  for(const a of animals){const y=surfaceHeight(a.x,a.z)+.015,sc=a.kind==='dog'?1:.72;rows.push([a.x,a.z,.24*sc,.47*sc,a.group.rotation.y,y,y+.48*sc]);}
+  for(const b of birds){const p=b.group.position;if(p.y>0)rows.push([p.x,p.z,.62,.36,b.group.rotation.y,p.y-.08,p.y+.17]);}
+  return rows;
+ }
+ return {update,sim,obstacles};
 }

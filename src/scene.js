@@ -1,11 +1,11 @@
-function startScene(advance, locate){
+function startScene(advance, locate, setObstacles){
 const [view,map,street,alt,pix,help]=['view','map','street','alt','pix','help'].map(id=>document.getElementById(id))
 
 const lowpoly=__MODELS__,modelPlacements=new Map;
 const T=THREE,scene=new T.Scene,cam=new T.PerspectiveCamera(58,1,.2,520),r=new T.WebGLRenderer({canvas:view,antialias:true}),{roads,homes,buildingFootprints=[]}=__MAPA__
 let seed=55,rand=()=> (seed=seed*16807%2147483647)/2147483647
 const cube=new T.BoxGeometry,leaf=new T.DodecahedronGeometry(.56),cone=new T.ConeGeometry(.7,1,4),round=new T.CylinderGeometry(.5,.5,1,12),batches=new Map,lit=new T.MeshLambertMaterial,glow=new T.MeshBasicMaterial,axis=new T.Object3D
-const models={};let active=null;function box(x,y,z,w,h,d,c,g=cube,rz=0,ry=0,m=lit){
+const worldObstacles=[];const models={};let active=null;function box(x,y,z,w,h,d,c,g=cube,rz=0,ry=0,m=lit){
  axis.position.set(x,y,z);axis.scale.set(w,h,d);axis.rotation.set(0,ry,rz);axis.updateMatrix()
  if(active&&location.search.includes('export'))(models[active]??=[]).push([g,axis.matrix.clone(),c])
  let key=g.id+'-'+m.id;if(!batches.has(key))batches.set(key,{g,m,list:[]})
@@ -13,6 +13,8 @@ const models={};let active=null;function box(x,y,z,w,h,d,c,g=cube,rz=0,ry=0,m=li
 }
 let white=0xffefd0,wood=0x724738,dark=0x264157,red=0xc95038
 function tree(x,z,h=5){
+ worldObstacles.push([x,z,.45,.45,0,0,h*.55]);
+ worldObstacles.push([x,z,h*.68,h*.65,0,h*.31,h*1.10]);
  box(x,h*.28,z,.45,h*.55,.45,wood)
  box(x,h*.71,z,h*.75,h*.82,h*.72,[0x579349,0x87b741,0x348364,0xb3bf40][Math.floor(rand()*4)],leaf,rand())
 }
@@ -158,7 +160,7 @@ for(let [x,z,u,v,,type] of roads){
  if(Math.abs(px)>240||Math.abs(pz)>210||sites(px,pz)||houseBounds.some(([cx,cz,w,d])=>Math.abs(px-cx)<Math.max(w,d)*.58+.9&&Math.abs(pz-cz)<Math.max(w,d)*.58+.9)||parked.some(p=>Math.hypot(px-p[0],pz-p[1])<9))continue
  const [mw,mh,md]=lowpoly['quaternius-car1'].bounds
  addModel('quaternius-car1',px,.1,pz,Math.atan2(dx,dz),.65/mw,.49/mh,1.45/md,{Blue:[0xf5f1e7,0x6f9ec3,0xbb4c39,0xa8aba2][parked.length%4]})
- parked.push([px,pz])
+ parked.push([px,pz]);worldObstacles.push([px,pz,.65,1.45,Math.atan2(dx,dz),.1,.59])
 }
 renderModels()
 // Small stylized blades in open grassy lots; deterministic and instanced.
@@ -377,6 +379,18 @@ new EdealinaGLTFLoader().parse(horseBytes.buffer,'',data=>{
 },error=>console.error('Modelo do cavalo:',error))
 const cityLife=createCityLife({T,scene,cam,roads,lowpoly,houseBounds,closestRoad,protectedSites,surfaceHeight:terrainHeightAt});
 const playerProgress=installEdealinaLocation(locate);
+const pets=createEdealinaPets({T,scene});
+const multiplayer=createEdealinaMultiplayer({T,scene,locate,setOnline:online=>playerProgress.setOnline(online)});
+function remoteObstacle(p){
+ const dims=[[2.5,1.9,.48],[.9,1.86,.96],[.42,1.05,.98],[.4,.78,.43],[.25,.67,.35]][p.mode];
+ if(!dims)return null;
+ return [p.x,p.z,dims[0],dims[1],p.yaw,p.mode===0?p.y-dims[2]:p.y,p.y+dims[2]];
+}
+function obstacleRows(){
+ // Only upload nearby physical shapes to WASM, not the player's own avatar.
+ const rows=[...worldObstacles,...cityLife.obstacles(),...multiplayer.remotePoses().map(remoteObstacle).filter(Boolean)];
+ return new Float64Array(rows.filter(a=>!Number.isFinite(x)||Math.hypot(x-a[0],z-a[1])<25).flat());
+}
 let modeGround=false,wheelSpin=0,carSpeed=0;
 let x,y,z,yaw,last=0
 function resize(){let f=(1+pix.value**1.45/105)*Math.max(1,innerWidth/1920);r.setSize(Math.round(innerWidth/f),Math.round(innerHeight/f),false);cam.aspect=innerWidth/innerHeight;cam.updateProjectionMatrix()}
@@ -422,11 +436,12 @@ window.setLight=(i)=>weather.setManualTime(i)
 window.resizeScene=resize
 function frame(now){
  const dt=help.open?0:Math.min(.06,(now-last)/1000);last=now
- const state=advance(dt);playerProgress.update(state,now)
+ setObstacles(obstacleRows());const state=advance(dt);playerProgress.update(state,now)
  ;[x,y,z,yaw]=state
  const vx=state[4],vz=state[5],s=Math.sin(yaw),c=Math.cos(yaw)
  const mode=state[6];modeGround=mode!==0;carSpeed=state[7]||0
- drone.visible=mode===0;gol.visible=mode===1;horse.visible=mode===2
+ drone.visible=mode===0;gol.visible=mode===1;horse.visible=mode===2;
+ if(mode<3)pets.update(dt,now,state)
  if(mode===2){
   const ground=terrainHeightAt(x,z);horse.position.set(x,ground+y-.105,z);horse.rotation.y=yaw
   const speed=Math.abs(carSpeed),jumping=y>.11,action=horseActions[jumping?'Gallop_Jump':speed<.13?'Idle':speed<1.7?'Walk':'Gallop']
@@ -434,6 +449,11 @@ function frame(now){
   if(horseCurrent){horseCurrent.timeScale=jumping?horseCurrent.getClip().duration/.8:speed<.13?1:clamp(speed/(speed<1.7?1.1:2.3),.45,1.35);horseMixer.update(dt)}
   const dist=Math.max(3.3,2.55/cam.aspect)
   cam.position.set(x+s*dist+c*.95,1.95+ground,z+c*dist-s*.95);cam.lookAt(x-s*1.1,.72+ground+(y-.105)*.3,z-c*1.1)
+ }else if(mode===3||mode===4){
+  const support=state[10]??.105,base=terrainHeightAt(x,z),vy=support<=.106?y+base-.105:y
+  const visual=Array.from(state);visual[1]=vy;pets.update(dt,now,visual);
+  const dist=Math.max(mode===3?2.45:2.2,1.85/cam.aspect)
+  cam.position.set(x+s*dist+c*.46,vy+1.12,z+c*dist-s*.46);cam.lookAt(x-s*.85,vy+.32,z-c*.85)
  }else if(mode===1){
   gol.position.set(x,y,z);gol.rotation.y=yaw
   wheelSpin+=carSpeed*dt/.2
@@ -441,11 +461,11 @@ function frame(now){
   const dist=Math.max(4.6,3.5/cam.aspect)
   cam.position.set(x+s*dist,y+2.2,z+c*dist);cam.lookAt(x-s*2.0,y+.66,z-c*2.0)
  }else{
-  let dist=Math.max(9,6.5/cam.aspect);drone.position.set(x,y-Math.max(0,y-25)*.004*dist*2.25+.065*Math.sin(now*.003),z);drone.rotation.set((vz*c+vx*s)*.008,yaw,-(vx*c-vz*s)*.009,'YXZ');props.forEach(p=>p.rotation.y=now*.035)
+  let dist=Math.max(y<3?4.6:9,(y<3?3.4:6.5)/cam.aspect);drone.position.set(x,y-Math.max(0,y-25)*.004*dist*2.25+.065*Math.sin(now*.003),z);drone.rotation.set((vz*c+vx*s)*.008,yaw,-(vx*c-vz*s)*.009,'YXZ');props.forEach(p=>p.rotation.y=now*.035)
   cam.position.set(x+s*dist,y+dist*.69,z+c*dist);cam.rotation.set(-.367-Math.max(0,y-25)*.004,yaw,0,'YXZ')
  }
  sky.position.copy(cam.position)
- cityLife.update(dt,now,{x,y,z,mode});weather.update(dt,now);
+ cityLife.update(dt,now,{x,y,z,mode});multiplayer.update(dt,now,state);weather.update(dt,now);
  mini();r.render(scene,cam);requestAnimationFrame(frame)
 }
 requestAnimationFrame(frame)

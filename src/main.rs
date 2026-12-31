@@ -8,7 +8,7 @@ use yew::prelude::*;
 #[wasm_bindgen]
 extern "C" {
     #[wasm_bindgen(js_name=startScene)]
-    fn start_scene(tick: &JsValue, locate: &JsValue);
+    fn start_scene(tick: &JsValue, locate: &JsValue, obstacles: &JsValue);
     #[wasm_bindgen(js_name=setLight)]
     fn light(i: usize);
     #[wasm_bindgen(js_name=resizeScene)]
@@ -47,7 +47,11 @@ fn app() -> Html {
                         el.set_selected_index(if ok { PLACES.len() as i32 } else { 0 });
                     }
                 });
-            start_scene(tick.as_ref(), locate.as_ref());
+            let obstacle_flight = f.clone();
+            let obstacles = Closure::<dyn FnMut(Vec<f64>)>::new(move |rows| {
+                obstacle_flight.borrow_mut().set_obstacles(rows)
+            });
+            start_scene(tick.as_ref(), locate.as_ref(), obstacles.as_ref());
             let down = f.clone();
             let press = EventListener::new_with_options(
                 &window,
@@ -101,24 +105,20 @@ fn app() -> Html {
                 },
             );
             let blur = EventListener::new(&window, "blur", move |_| f.borrow_mut().keys.clear());
-            move || drop((press, release, blur, tick, locate))
+            move || drop((press, release, blur, tick, locate, obstacles))
         });
     }
     let switch_mode = {
         let f = flight.clone();
         let state = mode.clone();
-        Callback::from(move |e: MouseEvent| {
-            if e.detail() > 0 {
-                if let Some(el) = e
-                    .current_target()
-                    .and_then(|t| t.dyn_into::<web_sys::HtmlElement>().ok())
-                {
-                    let _ = el.blur();
-                }
+        Callback::from(move |e: Event| {
+            let select = e.target_unchecked_into::<HtmlSelectElement>();
+            let i = select.selected_index();
+            if (0..=4).contains(&i) {
+                f.borrow_mut().set_mode(i as u8);
+                state.set(i as u8);
             }
-            let next = (*state + 1) % 3;
-            f.borrow_mut().set_mode(next);
-            state.set(next);
+            let _ = select.blur();
         })
     };
     let jump = {
@@ -167,7 +167,9 @@ fn app() -> Html {
     html! {<>
     <canvas id="view"/>
     <header><img width="42" alt="" src={concat!("data:image/svg+xml,",include_str!("icon.svg")).replace("#","%23")}/><div>{"Edealina"}<small>{"GOIÁS · BRASIL"}</small></div></header>
-    <button id="vehicle" aria-label="Alternar veículo" aria-pressed={grounded.to_string()} onclick={switch_mode}>{match *mode { 1 => "🚗 Gol branco · Trocar para cavalo", 2 => "🐴 Cavalo · Trocar para drone", _ => "🚁 Drone · Trocar para Gol branco" }}</button>
+    <select id="vehicle" aria-label="Veículo" onchange={switch_mode}>
+    {for ["🚁 Drone","🚗 Gol branco","🐴 Cavalo","🐶 Cachorro","🐱 Gato"].into_iter().enumerate().map(|(i,label)|html!{<option value={i.to_string()} selected={*mode==i as u8}>{label}</option>})}
+    </select>
     <select id="dest" ref={place} aria-label="Ir para" onchange={jump}>{for PLACES.iter().map(|(name,_)|html!{<option>{*name}</option>})}<option disabled=true>{"Localização atual"}</option></select>
     <div id="street"/><a id="credit" href="https://www.openstreetmap.org/copyright" target="_blank">{"© OpenStreetMap contributors · ODbL"}</a><a id="building-credit" href="https://github.com/microsoft/GlobalMLBuildingFootprints" target="_blank">{"Edificações: Microsoft · CDLA 2.0"}</a>
     <nav>{for [("☀","Dia"),("◒","Pôr do sol"),("☾","Noite")].into_iter().enumerate().map(|(i,(icon,name))|{
@@ -176,9 +178,9 @@ fn app() -> Html {
     })}</nav>
     <aside><canvas id="map" width="308" height="308"/><div>{if grounded {"VEL "} else {"ALT "}}<b id="alt"/></div></aside>
     <section>{"Pixel art"}<b id="val">{format!("{}%",*pixel)}</b><input aria-label="Pixel art" id="pix" type="range" value={(*pixel).clone()} oninput={filter}/></section>
-    <article>{if grounded {html!{<><kbd>{"W/S ↑↓"}</kbd>{if *mode==2 {"Cavalgar/recuar"} else {"Acelerar/recuar"}}<kbd>{"A/D ←→"}</kbd>{"Virar"}<kbd>{"Espaço"}</kbd>{if *mode==2 {"Pular"}else{"Frear"}}</>}} else {html!{<><kbd>{"W A S D"}</kbd>{"Mover"}<kbd>{"Q E"}</kbd>{"Girar"}<kbd>{"↑ ↓"}</kbd>{"Altura"}</>}}}<button onclick={modal(true)}>{"? Ajuda"}</button></article>
-    <footer><div class="pad"><i/>{pad("w","▲")}<i/>{pad("a","◀")}{pad("s","▼")}{pad("d","▶")}</div><div class="pad">{pad("q","↶")}{pad("arrowup",if grounded {"▲"}else{"＋"})}{pad("e","↷")}{if *mode==2 {pad(" ","↟")} else {html!{<i/>}}}{pad("arrowdown",if grounded {"▼"}else{"−"})}</div></footer>
-    <dialog id="help" ref={dialog.clone()}>{if grounded {if *mode==2 {"W / ↑ · Cavalgar; S / ↓ · Recuar"} else {"W / ↑ · Acelerar; S / ↓ · Ré"}} else {"W / S · Avançar e recuar"}}<br/>{if grounded {"A / D ou ← / → · Virar"}else{"A / D · Deslocar para os lados"}}<br/>{"Q / E ou ← / → · Girar"}<br/>{if *mode==2 {"Espaço · Pular"} else if grounded {"Espaço · Frear"}else{"↑ / ↓ · Subir e descer"}}<br/>{"R · Voltar ao início"}<br/><button class="on" onclick={modal(false)}>{"Continuar"}</button></dialog>
+    <article>{if grounded {html!{<><kbd>{"W/S ↑↓"}</kbd>{match *mode {2=>"Cavalgar/recuar",3|4=>"Correr/recuar",_=>"Acelerar/recuar"}}<kbd>{"A/D ←→"}</kbd>{"Virar"}<kbd>{"Espaço"}</kbd>{if *mode>=2 {"Pular"}else{"Frear"}}</>}} else {html!{<><kbd>{"W A S D"}</kbd>{"Mover"}<kbd>{"Q E"}</kbd>{"Girar"}<kbd>{"↑ ↓"}</kbd>{"Altura"}</>}}}<button onclick={modal(true)}>{"? Ajuda"}</button></article>
+    <footer><div class="pad"><i/>{pad("w","▲")}<i/>{pad("a","◀")}{pad("s","▼")}{pad("d","▶")}</div><div class="pad">{pad("q","↶")}{pad("arrowup",if grounded {"▲"}else{"＋"})}{pad("e","↷")}{if *mode>=2 {pad(" ","↟")} else {html!{<i/>}}}{pad("arrowdown",if grounded {"▼"}else{"−"})}</div></footer>
+    <dialog id="help" ref={dialog.clone()}>{if grounded {match *mode {2=>"W / ↑ · Cavalgar; S / ↓ · Recuar",3|4=>"W / ↑ · Correr; S / ↓ · Recuar",_=>"W / ↑ · Acelerar; S / ↓ · Ré"}} else {"W / S · Avançar e recuar"}}<br/>{if grounded {"A / D ou ← / → · Virar"}else{"A / D · Deslocar para os lados"}}<br/>{"Q / E ou ← / → · Girar"}<br/>{if *mode>=2 {"Espaço · Pular"} else if grounded {"Espaço · Frear"}else{"↑ / ↓ · Subir e descer"}}<br/>{"R · Voltar ao início"}<br/><button class="on" onclick={modal(false)}>{"Continuar"}</button></dialog>
     </>}
 }
 fn main() {

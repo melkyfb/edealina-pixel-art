@@ -1,3 +1,4 @@
 import { fromEnvironment } from "../lib/multiplayer.mjs";
-const handler=fromEnvironment();
-export default function(request){return handler(request);}
+import { createVercelHandler } from "../lib/vercel.mjs";
+const handler=createVercelHandler(fromEnvironment());
+export default async function(request,response){return handler(request,response);}

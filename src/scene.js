@@ -61,17 +61,37 @@ function tri(a,b,c,col){
   let cc=new T.Color(col)
   for(let p of [a,b,c]){pts.push(...p);cols.push(cc.r,cc.g,cc.b)}
 }
-function footprintMesh(rings,h,wall,roofColor,top){
- const [outer,...holes]=rings, triang=T.ShapeUtils.triangulateShape(outer.map(p=>new T.Vector2(...p)),holes.map(r=>r.map(p=>new T.Vector2(...p))))
- let flat=rings.flat()
- for(let ring of rings)for(let i=0;i<ring.length;i++){
-   let a=ring[i],b=ring[(i+1)%ring.length]
-   tri([a[0],.1,a[1]],[b[0],h,b[1]],[b[0],.1,b[1]],wall)
-   tri([a[0],.1,a[1]],[a[0],h,a[1]],[b[0],h,b[1]],wall)
+// A roof is a height field over the surveyed/clipped polygon, never a wider box.
+function splitRoofPoly(points,side,signed){
+ const result=[];
+ for(let i=0;i<points.length;i++){
+  const u=points[i],v=points[(i+1)%points.length],a=side*signed(u),b=side*signed(v);
+  if(a>=-1e-8)result.push(u);
+  if((a>1e-8&&b<-1e-8)||(a<-1e-8&&b>1e-8)){
+   const t=a/(a-b);result.push([u[0]+t*(v[0]-u[0]),u[1]+t*(v[1]-u[1])]);
+  }
  }
- for(let [a,b,c] of triang){
-   const u=flat[a],v=flat[b],w=flat[c];
-   tri([u[0],top,u[1]],[v[0],top,v[1]],[w[0],top,w[1]],roofColor)
+ return result;
+}
+function footprintMesh(rings,h,wall,roofColor,roof){
+ const [outer,...holes]=rings, triang=T.ShapeUtils.triangulateShape(outer.map(p=>new T.Vector2(...p)),holes.map(r=>r.map(p=>new T.Vector2(...p))))
+ const flat=rings.flat(),{x,z,d,a,pitched}=roof;
+ const signed=p=>(p[0]-x)*Math.sin(a)+(p[1]-z)*Math.cos(a)
+ const top=p=>h+.035+(pitched?Math.max(0,1-Math.abs(signed(p))/(d/2))*Math.min(.78,d*.19):0)
+ const v=p=>[p[0],top(p),p[1]]
+ for(let ring of rings)for(let i=0;i<ring.length;i++){
+   const u=ring[i],w=ring[(i+1)%ring.length],a=signed(u),b=signed(w);
+   const edge=[u];if(pitched&&a*b<0){const t=a/(a-b);edge.push([u[0]+t*(w[0]-u[0]),u[1]+t*(w[1]-u[1])])}edge.push(w)
+   for(let j=0;j<edge.length-1;j++){
+    const p=edge[j],q=edge[j+1]
+    tri([p[0],.1,p[1]],v(q),[q[0],.1,q[1]],wall)
+    tri([p[0],.1,p[1]],v(p),v(q),wall)
+   }
+ }
+ for(const t of triang){
+   const points=t.map(i=>flat[i]);
+   const sides=pitched?[splitRoofPoly(points,-1,signed),splitRoofPoly(points,1,signed)]:[points];
+   for(const poly of sides)for(let i=1;i+1<poly.length;i++)tri(v(poly[0]),v(poly[i]),v(poly[i+1]),roofColor)
  }
 }
 function closestRoad(x,z){
@@ -91,34 +111,29 @@ for(let [x,z,w,d,a,rings] of buildingFootprints) {
  const area=Math.abs(rings[0].reduce((sum,p,i)=>{let q=rings[0][(i+1)%rings[0].length];return sum+p[0]*q[1]-q[0]*p[1]},0))/2
  houseBounds.push([x,z,w,d])
  const rectangular=area/(w*d)>.87&&d>.8&&w<10&&rings.length===1,kflat=k%7===0
- // CC0 houses introduce shape/detail variety where a rectangular footprint is a good fit.
- if(rectangular&&w>1.65&&d>1.05&&k%5<2&&!kflat){
-  const name=d/w>.75?'kenney-house2':'kenney-house1',model=lowpoly[name]
-  const [mw,mh,md]=model.bounds
-  const [,rx,rz]=closestRoad(x,z),toward=(rx-x)*Math.sin(a)+(rz-z)*Math.cos(a)
-  addModel(name,x,.1,z,a+(toward>0?0:Math.PI),w/mw,(h+.19*d)/mh,d/md,{roof:rc,_defaultMat:wall})
-  continue
+ // All wall and roof geometry now shares the exact mapped contours, including irregular corners.
+ footprintMesh(rings,h,wall,rc,{x,z,d,a,pitched:rectangular&&!kflat});
+ // Trim doors/windows onto actual, road-facing edges (no offset bounding rectangle).
+ const outer=rings[0],edges=[];
+ for(let j=0;j<outer.length;j++){
+  const p=outer[j],q=outer[(j+1)%outer.length],dx=q[0]-p[0],dz=q[1]-p[1],length=Math.hypot(dx,dz);
+  if(length<1.0)continue;
+  const mx=(p[0]+q[0])/2,mz=(p[1]+q[1])/2,[dist,rx,rz]=closestRoad(mx,mz);
+  edges.push({p,q,dx,dz,length,mx,mz,dist,rx,rz});
  }
- footprintMesh(rings,h,wall,rectangular&&!kflat?wall:rc,h+.035)
- // Pitched terracotta or grey roofs on rectangular houses; actual outlines remain in the walls.
- if(rectangular&&!kflat){
-  const yaw=a+Math.PI/2,short=d,long=w
-  for(let side of [-1,1]){
-   let xx=x+Math.cos(yaw)*side*short*.25,zz=z-Math.sin(yaw)*side*short*.25
-   box(xx,h+short*.12,zz,short*.54,.09,long+.08,rc,cube,-side*.30,yaw)
+ edges.sort((a,b)=>a.dist-b.dist);
+ if(edges.length&&w>1.25&&d>.7){
+  const {dx,dz,length,mx,mz,rx,rz}=edges[0],ux=dx/length,uz=dz/length;
+  let nx=-uz,nz=ux;if((rx-mx)*nx+(rz-mz)*nz<0){nx=-nx;nz=-nz;}
+  const angle=Math.atan2(-uz,ux);
+  function panel(i,y,W,H,color,m=lit,depth=.006){
+    box(mx+i*ux+nx*depth,y,mz+i*uz+nz*depth,W,H,.012,color,cube,0,angle,m)
   }
+  panel(-length*.18,.34,Math.min(.29,length*.23),.47,wood);
+  panel(length*.18,.55,Math.min(.48,length*.29),.31,dark);
+  panel(length*.18,.55,Math.min(.37,length*.23),.24,white,glow,.015);
  }
- // Small doors/windows facing the nearest mapped road. Approximate, not surveyed facades.
- if(rectangular&&w>1.25&&d>.7){
-  let [,rx,rz]=closestRoad(x,z)
-  let dx=rx-x,dz=rz-z, lx=dx*Math.cos(a)-dz*Math.sin(a),lz=dx*Math.sin(a)+dz*Math.cos(a)
-  let frontLong=Math.abs(lz)/d>=Math.abs(lx)/w, angle=frontLong?a:a+Math.PI/2
-  let width=frontLong?w:d,depth=frontLong?d:w, side=(frontLong?lz:-lx)>=0?1:-1
-  function local(i,j,y,W,H,D,col,m=lit){box(x+i*Math.cos(angle)+j*Math.sin(angle),y,z-i*Math.sin(angle)+j*Math.cos(angle),W,H,D,col,cube,0,angle,m)}
-  local(-width*.18,side*(depth/2+.028),.34,Math.min(.29,width*.25),.47,.055,wood)
-  local(width*.18,side*(depth/2+.031),.55,Math.min(.48,width*.3),.31,.06,dark)
-  local(width*.18,side*(depth/2+.066),.55,Math.min(.37,width*.24),.24,.025,white,glow)
- }
+
 }
 if(pts.length){
  const geo=new T.BufferGeometry()
@@ -158,7 +173,7 @@ for(let i=0;i<150;i++){let a=rand()*6.28,l=365+rand()*100;box(Math.sin(a)*l,-8,M
 for(let i=0;i<1600;i++){let x=rand()*680-340,z=rand()*680-340;if(Math.abs(x)>255||Math.abs(z)>230)tree(x,z,4)}
 active='Praca'
 // Praça entre as ruas 12 e 13
-box(2.5,.09,.2,17,.22,17,0xe6c596,round)
+box(2.5,.09,.2,16,.22,16,0xe6c596,round)
 box(2.5,.19,.2,14,.13,14,0x91ba54,round)
 for(let a of [-.16,1.41])box(2.5,.27,.2,1.45,.1,15,0xffdaaa,cube,0,a)
 for(let i=0;i<8;i++){let a=i*.785+.32,x=2.5+Math.sin(a)*6,z=.2+Math.cos(a)*6
@@ -211,7 +226,7 @@ active='Igreja'
 function site(i,j,y,w,h,d,c,g=cube,roll=0,m=lit){
  box(5+.986*i-.17*j,y,70+.17*i+.986*j,w,h,d,c,g,roll,-.171,m)
 }
-site(0,0,.04,21,.19,32,0xe7cda7)
+site(0,0,.04,20,.19,30,0xe7cda7)
 for(let a of [-1,1]){
  for(let b of [-12,-7])site(5*a,b,.2,7.4,.19,3.9,0x79aa58)
  for(let b of [-12,-6,-1,6])tree(5+.986*8*a-.17*b,70+.17*8*a+.986*b,3.6)
@@ -265,7 +280,7 @@ pitch(0,0,.28,14,.05,.15,white)
 for(let side of [-1,1]){
  for(let i=0;i<4;i++)pitch(side*(8+i*.65),0,1.95+i*.4,.74,.5,18,i%2?0x2A9D8F:white)
  for(let j of [-9,9]){
- pitch(side*11,j,4,.22,8,.22,dark);pitch(side*11,j,8,1,.9,2.6,0xE9C46A)
+ pitch(side*9.2,j,4,.22,8,.22,dark);pitch(side*9.2,j,8,1,.9,2.6,0xE9C46A)
  }
  for(let j of [-7,0,7])pitch(side*10,j,3.7,.16,6,.16,dark)
  pitch(side*9.7,0,6.7,4,.23,17,0x2A9D8F)
@@ -360,7 +375,7 @@ new EdealinaGLTFLoader().parse(horseBytes.buffer,'',data=>{
  }
  horseCurrent=horseActions.Idle;horseCurrent?.play()
 },error=>console.error('Modelo do cavalo:',error))
-const cityLife=createCityLife({T,scene,cam,roads,lowpoly,houseBounds,closestRoad,protectedSites});
+const cityLife=createCityLife({T,scene,cam,roads,lowpoly,houseBounds,closestRoad,protectedSites,surfaceHeight:terrainHeightAt});
 const playerProgress=installEdealinaLocation(locate);
 let modeGround=false,wheelSpin=0,carSpeed=0;
 let x,y,z,yaw,last=0
@@ -380,6 +395,28 @@ function mini(){
  street.textContent=Math.hypot(x-1.6,z-55)<9.5?'Pit Dog do Zezé · aprox.':Math.hypot(x-6.53,z-61.13)<7?'Coreto · Praça da Igreja':Math.hypot(x-5,z-66)<21?'Praça da Igreja':Math.hypot(x-2.5,z)<13?'Arco · Praça central':best<18?title:'Edealina · GO'
  let c=ctx;c.drawImage(base,0,0);c.save();c.translate(154+x*.55,154+z*.55);c.rotate(-yaw);c.fillStyle='#61ffe4';c.strokeStyle='#0c2434';c.lineWidth=4;c.beginPath();c.moveTo(0,-19);c.lineTo(13,12);c.lineTo(0,7);c.lineTo(-13,12);c.closePath();c.fill();c.stroke();c.restore();alt.textContent=modeGround?Math.round(Math.abs(carSpeed)*14.4)+' km/h':Math.round(y*4)+' m'
 }
+// Curbs and raised park pads are walkable, not invisible collision walls.
+function terrainHeightAt(x,z){
+ let top=-.05;
+ for(const [ax,az,bx,bz,,kind] of roads){
+  const dx=bx-ax,dz=bz-az,len=Math.hypot(dx,dz);if(len<.001)continue;
+  const along=((x-ax)*dx+(z-az)*dz)/len,across=Math.abs((x-ax)*dz-(z-az)*dx)/len,w=kind==='primary'?4.4:3;
+  if(along>=-.5&&along<=len+.5&&across<=(w+1.25)/2)top=Math.max(top,.05);
+  if(along>=-.3&&along<=len+.3&&across<=w/2)top=Math.max(top,.099);
+ }
+ const plaza=Math.hypot(x-2.5,z-.2);
+ if(plaza<8)top=Math.max(top,.20);
+ if(plaza<7)top=Math.max(top,.255);
+ for(const angle of [-.16,1.41]){
+  const dx=x-2.5,dz=z-.2,localX=dx*Math.cos(angle)-dz*Math.sin(angle),localZ=dx*Math.sin(angle)+dz*Math.cos(angle);
+  if(Math.abs(localX)<.725&&Math.abs(localZ)<7.5)top=Math.max(top,.32);
+ }
+ const cx=x-5,cz=z-70,u=cx*.986+cz*.17,v=-cx*.17+cz*.986;
+ if(Math.abs(u)<10&&Math.abs(v)<15)top=Math.max(top,.135);
+ const sx=(x-58+z-161)*.707,sz=(z-161-(x-58))*.707;
+ if(Math.abs(sx)<8.5&&Math.abs(sz)<12)top=Math.max(top,.25);
+ return top;
+}
 const clamp=(n,l,h)=>Math.min(h,Math.max(n,l))
 window.setLight=(i)=>weather.setManualTime(i)
 window.resizeScene=resize
@@ -391,12 +428,12 @@ function frame(now){
  const mode=state[6];modeGround=mode!==0;carSpeed=state[7]||0
  drone.visible=mode===0;gol.visible=mode===1;horse.visible=mode===2
  if(mode===2){
-  horse.position.set(x,y,z);horse.rotation.y=yaw
+  const ground=terrainHeightAt(x,z);horse.position.set(x,ground+y-.105,z);horse.rotation.y=yaw
   const speed=Math.abs(carSpeed),jumping=y>.11,action=horseActions[jumping?'Gallop_Jump':speed<.13?'Idle':speed<1.7?'Walk':'Gallop']
   if(action&&action!==horseCurrent){horseCurrent?.fadeOut(.16);action.reset().fadeIn(.16).play();horseCurrent=action}
   if(horseCurrent){horseCurrent.timeScale=jumping?horseCurrent.getClip().duration/.8:speed<.13?1:clamp(speed/(speed<1.7?1.1:2.3),.45,1.35);horseMixer.update(dt)}
   const dist=Math.max(3.3,2.55/cam.aspect)
-  cam.position.set(x+s*dist+c*.95,2.055,z+c*dist-s*.95);cam.lookAt(x-s*1.1,.825+(y-.105)*.3,z-c*1.1)
+  cam.position.set(x+s*dist+c*.95,1.95+ground,z+c*dist-s*.95);cam.lookAt(x-s*1.1,.72+ground+(y-.105)*.3,z-c*1.1)
  }else if(mode===1){
   gol.position.set(x,y,z);gol.rotation.y=yaw
   wheelSpin+=carSpeed*dt/.2

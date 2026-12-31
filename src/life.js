@@ -79,7 +79,7 @@ class CityLifeSim {
 }
 if(typeof module!=='undefined')module.exports={CityLifeSim};
 
-function createCityLife({T,scene,cam,roads,lowpoly,houseBounds,closestRoad,protectedSites}){
+function createCityLife({T,scene,cam,roads,lowpoly,houseBounds,closestRoad,protectedSites,surfaceHeight=()=>.105}){
  const places=[[2,0],[5,65],[-36,9],[87,16],[58,161],[0,0],[-40,-70],[100,100],[0,-105],[-110,45]];
  const sim=new CityLifeSim(roads,places);
  const cube=new T.BoxGeometry(),ball=new T.SphereGeometry(.5,8,6),cone=new T.ConeGeometry(.5,1,5),leaf=new T.DodecahedronGeometry(.5);
@@ -205,7 +205,7 @@ function createCityLife({T,scene,cam,roads,lowpoly,houseBounds,closestRoad,prote
    const o=objects.get(a),g=o.group;
    g.visible=Math.hypot(a.x-player.x,a.z-player.z)<90;
    if(!g.visible)continue;
-   g.position.set(a.x,.105,a.z);g.rotation.y=Math.atan2(-a.dx,-a.dz)+(a.kind==='car'?Math.PI:0);
+   g.position.set(a.x,a.kind==="car"?.105:surfaceHeight(a.x,a.z)+.01,a.z);g.rotation.y=Math.atan2(-a.dx,-a.dz)+(a.kind==='car'?Math.PI:0);
    o.b.visible=sim.clock<o.until&&Math.hypot(a.x-player.x,a.z-player.z)<14;
    if(o.legs){const phase=sim.clock*(a.speed?8:0)+a.phase;
     o.legs.forEach((l,i)=>l.rotation.x=a.speed?Math.sin(phase+i*Math.PI)*.5:0);
@@ -219,7 +219,7 @@ function createCityLife({T,scene,cam,roads,lowpoly,houseBounds,closestRoad,prote
    if(free(nx,nz)){
     const dx=nx-a.x,dz=nz-a.z;if(Math.hypot(dx,dz)>.00001)a.group.rotation.y=Math.atan2(-dx,-dz);a.x=nx;a.z=nz;
    }
-   a.group.position.set(a.x,.06,a.z);a.group.visible=Math.hypot(a.x-player.x,a.z-player.z)<55;
+   a.group.position.set(a.x,surfaceHeight(a.x,a.z)+.015,a.z);a.group.visible=Math.hypot(a.x-player.x,a.z-player.z)<55;
    a.legs.forEach((l,i)=>l.rotation.x=Math.sin(sim.clock*8+(i===0||i===3?0:Math.PI))*.4);a.tail.rotation.y=Math.sin(now*.008)*.35;
   }
   for(const b of birds){
